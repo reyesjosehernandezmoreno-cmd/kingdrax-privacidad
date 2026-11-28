@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kingdrax Studio · Juegos pixel art</title>
-<meta name="description" content="Kingdrax Studio: estudio de juegos pixel art. Multi-Kingdrax (16 juegos en una app), Corona de Fuego y Kingdrax Engine para crear tus propios juegos.">
+<meta name="description" content="Kingdrax Studio: juegos pixel art para tu teléfono. Multi-Kingdrax (16 juegos en una app), Corona de Fuego (juégalo aquí) y Kingdrax Engine para crear tus propios juegos.">
 <meta property="og:title" content="Kingdrax Studio">
-<meta property="og:description" content="Juegos pixel art para tu teléfono, y la herramienta para hacer los tuyos.">
+<meta property="og:description" content="Juegos pixel art para tu teléfono, y la herramienta para hacer los tuyos. ¡Juega Corona de Fuego gratis!">
 <meta property="og:image" content="img/og.jpg">
 <meta name="theme-color" content="#0C0918">
 <link rel="icon" href="img/favicon.png">
@@ -15,184 +15,325 @@
 :root{
   --fondo:#0C0918; --fondo2:#151027; --tarjeta:#1B1433; --borde:#2E2452;
   --oro:#F8CD47; --oro2:#C99A1E; --morado:#8B47D1; --morado2:#5E2B99;
-  --texto:#EDE8FA; --suave:#A79FC4; --fuego:#F07A3A;
+  --texto:#EDE8FA; --suave:#A79FC4; --fuego:#F07A3A; --fuego2:#A9471A;
 }
 *{box-sizing:border-box;margin:0;padding:0}
-html{scroll-behavior:smooth}
-body{background:var(--fondo);color:var(--texto);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-  background-image:radial-gradient(circle at 20% 10%,rgba(139,71,209,.18),transparent 40%),radial-gradient(circle at 85% 40%,rgba(248,205,71,.07),transparent 35%);}
+html{scroll-behavior:smooth;scroll-padding-top:70px}
+body{background:var(--fondo);color:var(--texto);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:hidden;
+  background-image:radial-gradient(circle at 15% 5%,rgba(139,71,209,.22),transparent 40%),radial-gradient(circle at 90% 35%,rgba(248,205,71,.07),transparent 35%),radial-gradient(circle at 10% 75%,rgba(240,122,58,.07),transparent 35%)}
 img{display:block;max-width:100%}
 a{color:var(--oro)}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 .pix{font-family:'Press Start 2P',monospace;letter-spacing:.02em;line-height:1.5}
 .sk{font-family:'Silkscreen',monospace}
-.envoltura{max-width:1040px;margin:0 auto;padding:0 20px}
+.envoltura{max-width:1080px;margin:0 auto;padding-left:20px;padding-right:20px}
+.pixelado{image-rendering:pixelated}
 
-/* Estrellas */
-.estrellas{position:fixed;inset:0;pointer-events:none;z-index:-1;
-  background-image:
-   radial-gradient(1px 1px at 12% 18%,#fff8 50%,transparent 51%),
-   radial-gradient(1px 1px at 70% 8%,#fff6 50%,transparent 51%),
-   radial-gradient(2px 2px at 40% 30%,#F8CD4766 50%,transparent 51%),
-   radial-gradient(1px 1px at 88% 62%,#fff5 50%,transparent 51%),
-   radial-gradient(1px 1px at 25% 75%,#fff5 50%,transparent 51%),
-   radial-gradient(2px 2px at 60% 88%,#8B47D188 50%,transparent 51%),
-   radial-gradient(1px 1px at 5% 50%,#fff4 50%,transparent 51%),
-   radial-gradient(1px 1px at 95% 25%,#fff6 50%,transparent 51%);}
+#cielo{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1}
 
-/* Barra */
-header{position:sticky;top:0;z-index:10;background:rgba(12,9,24,.86);backdrop-filter:blur(8px);border-bottom:2px solid var(--borde)}
-.barra{display:flex;align-items:center;justify-content:space-between;height:60px}
-.logo{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--oro);font-size:11px}
-.corona{width:26px;height:20px;image-rendering:pixelated}
-nav{display:flex;gap:18px}
+/* barra */
+header{position:sticky;top:0;z-index:20;background:rgba(12,9,24,.85);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:2px solid var(--borde)}
+.barra{display:flex;align-items:center;justify-content:space-between;height:60px;gap:12px}
+.logo{display:flex;align-items:center;gap:10px;color:var(--oro);font-size:11px;user-select:none}
+.logo svg{width:28px;height:22px;transition:transform .15s}
+.logo:hover svg{transform:translateY(-2px) rotate(-6deg)}
+nav{display:flex;gap:20px;align-items:center}
 nav a{color:var(--suave);text-decoration:none;font-size:12px}
 nav a:hover{color:var(--oro)}
-@media (max-width:560px){ nav{display:none} }
+nav a.mini-boton{font-family:'Press Start 2P',monospace;font-size:10px;background:var(--fuego);color:#200a02;padding:9px 12px;border-radius:6px;box-shadow:0 3px 0 var(--fuego2)}
+@media (max-width:640px){ nav a.enlace{display:none} }
 
-/* Héroe */
-.heroe{padding-top:72px;padding-bottom:56px;text-align:center}
-.heroe .etiqueta{display:inline-block;font-size:12px;color:var(--morado);background:rgba(139,71,209,.14);border:1px solid var(--morado2);padding:6px 12px;border-radius:999px;margin-bottom:22px}
-.heroe h1{font-size:clamp(26px,7vw,52px);color:var(--oro);text-shadow:4px 4px 0 var(--morado2);margin-bottom:22px}
-.heroe p{font-size:clamp(16px,2.6vw,19px);color:var(--suave);max-width:620px;margin:0 auto 32px}
-.botones{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
-.boton{display:inline-flex;align-items:center;gap:8px;font-family:'Press Start 2P',monospace;font-size:12px;text-decoration:none;
-  padding:15px 20px;border-radius:6px;background:var(--oro);color:#1A1205;box-shadow:0 5px 0 var(--oro2);transition:transform .08s,box-shadow .08s}
+/* botones */
+.botones{display:flex;gap:12px;flex-wrap:wrap}
+.boton{display:inline-flex;align-items:center;justify-content:center;gap:8px;font-family:'Press Start 2P',monospace;font-size:12px;text-decoration:none;line-height:1.4;
+  padding:15px 20px;border-radius:6px;background:var(--oro);color:#1A1205;box-shadow:0 5px 0 var(--oro2);transition:transform .08s,box-shadow .08s,filter .15s}
+.boton:hover{filter:brightness(1.08)}
 .boton:active{transform:translateY(4px);box-shadow:0 1px 0 var(--oro2)}
-.boton.sec{background:transparent;color:var(--texto);border:2px solid var(--borde);box-shadow:none}
+.boton.fuego{background:var(--fuego);color:#200a02;box-shadow:0 5px 0 var(--fuego2)}
+.boton.fuego:active{box-shadow:0 1px 0 var(--fuego2)}
+.boton.sec{background:rgba(255,255,255,.03);color:var(--texto);border:2px solid var(--borde);box-shadow:none}
 .boton.sec:hover{border-color:var(--morado)}
-.boton.fuego{background:var(--fuego);color:#200a02;box-shadow:0 5px 0 #A9471A}
 
-/* Secciones */
-section{padding:56px 0}
-.titulo-sec{font-size:clamp(15px,3.6vw,20px);color:var(--oro);margin-bottom:8px}
-.sub{color:var(--suave);margin-bottom:28px}
-.tarjeta{background:linear-gradient(180deg,var(--tarjeta),var(--fondo2));border:2px solid var(--borde);border-radius:14px;padding:26px;overflow:hidden}
-.cabeza{display:flex;gap:16px;align-items:center;margin-bottom:18px}
-.cabeza img{width:72px;height:72px;border-radius:16px;image-rendering:pixelated;flex-shrink:0}
-.cabeza h3{font-size:clamp(14px,3.4vw,18px);color:var(--texto);margin-bottom:6px}
-.chip{display:inline-block;font-size:10px;padding:4px 9px;border-radius:999px;margin:2px 4px 2px 0}
+/* héroe */
+.heroe{padding-top:56px;padding-bottom:30px;text-align:center}
+.etiqueta{display:inline-block;font-size:12px;color:#C9A6F2;background:rgba(139,71,209,.14);border:1px solid var(--morado2);padding:6px 12px;border-radius:999px;margin-bottom:20px}
+.heroe h1{font-size:clamp(28px,8vw,60px);color:var(--oro);text-shadow:4px 4px 0 var(--morado2);margin-bottom:18px;line-height:1.25}
+.heroe h1 span{display:inline-block;animation:ola 2.6s ease-in-out infinite}
+@keyframes ola{0%,60%,100%{transform:translateY(0)}30%{transform:translateY(-8px)}}
+.heroe p.lema{font-size:clamp(16px,2.6vw,19px);color:var(--suave);max-width:600px;margin:0 auto 26px}
+.heroe .botones{justify-content:center}
+
+/* minijuego */
+.arcade{margin:34px auto 0;max-width:900px;position:relative;border:3px solid #2A2045;border-radius:14px;overflow:hidden;background:#120B22;box-shadow:0 18px 40px rgba(0,0,0,.5),0 0 0 6px rgba(139,71,209,.08);touch-action:manipulation;user-select:none;-webkit-user-select:none;cursor:pointer;outline:none}
+.arcade:focus-visible{box-shadow:0 0 0 3px var(--oro)}
+.arcade canvas{width:100%;display:block;aspect-ratio:320/120}
+.hud{position:absolute;top:8px;left:10px;right:10px;display:flex;justify-content:space-between;align-items:center;font-size:clamp(8px,1.6vw,11px);color:#fff;text-shadow:2px 2px 0 #000;pointer-events:none}
+.hud .der{display:flex;gap:12px;align-items:center}
+.hud button{pointer-events:auto;font-size:15px;background:rgba(0,0,0,.4);border-radius:6px;padding:3px 8px;text-shadow:none}
+.aviso{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;pointer-events:none;text-align:center;padding:0 12px}
+.aviso b{font-family:'Press Start 2P',monospace;font-size:clamp(10px,2.4vw,16px);color:var(--oro);text-shadow:3px 3px 0 #000}
+.aviso small{font-family:'Silkscreen',monospace;font-size:clamp(10px,1.8vw,13px);color:#fff;text-shadow:2px 2px 0 #000;animation:parpadeo 1.1s steps(2) infinite}
+@keyframes parpadeo{50%{opacity:.25}}
+.pie-arcade{font-size:13px;color:var(--suave);margin-top:10px}
+
+/* números */
+.numeros{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;max-width:900px;margin:28px auto 0}
+.numero{background:rgba(255,255,255,.03);border:1px solid var(--borde);border-radius:10px;padding:14px 6px;text-align:center}
+.numero b{display:block;font-family:'Press Start 2P',monospace;font-size:clamp(16px,4vw,26px);color:var(--oro)}
+.numero span{font-size:12px;color:var(--suave)}
+@media (max-width:560px){ .numeros{grid-template-columns:repeat(2,1fr)} }
+
+/* secciones */
+section{padding:60px 0}
+.titulo-sec{font-size:clamp(16px,3.8vw,22px);color:var(--oro);margin-bottom:8px}
+.sub{color:var(--suave);margin-bottom:26px}
+.tarjeta{background:linear-gradient(180deg,var(--tarjeta),var(--fondo2));border:2px solid var(--borde);border-radius:16px;padding:24px;overflow:hidden}
+@media (max-width:420px){ .tarjeta{padding:18px} }
+.cabeza{display:flex;gap:16px;align-items:center;margin-bottom:16px}
+.cabeza img{width:72px;height:72px;border-radius:16px;flex-shrink:0;box-shadow:0 6px 16px rgba(0,0,0,.4)}
+.cabeza h3{font-size:clamp(14px,3.4vw,18px);margin-bottom:6px}
+.chip{display:inline-block;font-size:10px;padding:4px 9px;border-radius:999px;margin:2px 4px 2px 0;font-family:'Silkscreen',monospace}
 .chip.oro{background:rgba(248,205,71,.14);color:var(--oro);border:1px solid rgba(248,205,71,.35)}
 .chip.mor{background:rgba(139,71,209,.16);color:#C9A6F2;border:1px solid var(--morado2)}
-.chip.ver{background:rgba(72,199,116,.14);color:#7EE0A0;border:1px solid rgba(72,199,116,.4)}
-.texto{color:var(--suave);margin-bottom:18px}
+.chip.ver{background:rgba(71,209,129,.13);color:#7EE0A0;border:1px solid rgba(71,209,129,.4)}
+.texto{color:var(--suave);margin-bottom:16px}
 .texto b{color:var(--texto)}
 
-.tira{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding:6px 2px 16px;margin:0 -4px 8px}
-.tira::-webkit-scrollbar{height:6px}.tira::-webkit-scrollbar-thumb{background:var(--borde);border-radius:3px}
-.tel{flex:0 0 auto;width:min(44vw,200px);scroll-snap-align:start;border-radius:16px;border:3px solid #2A2045;background:#000;overflow:hidden;box-shadow:0 10px 24px rgba(0,0,0,.45)}
+.aparece{opacity:0;transform:translateY(24px);transition:opacity .6s ease,transform .6s ease}
+.aparece.visto{opacity:1;transform:none}
+
+/* carrusel */
+.carrusel{position:relative;margin:8px 0 4px}
+.pista{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-behavior:smooth;padding:6px 2px 14px;scrollbar-width:none}
+.pista::-webkit-scrollbar{display:none}
+.tel{flex:0 0 auto;width:min(46vw,210px);scroll-snap-align:start;border-radius:18px;border:3px solid #2A2045;background:#000;overflow:hidden;box-shadow:0 10px 24px rgba(0,0,0,.45);transition:transform .2s}
+.tel:hover{transform:translateY(-4px) rotate(-1deg)}
 .tel img{width:100%;aspect-ratio:9/16;object-fit:cover;object-position:top}
-.tel.ancho img{aspect-ratio:390/640}
+.flecha{position:absolute;top:42%;width:40px;height:40px;border-radius:50%;background:rgba(12,9,24,.88);border:2px solid var(--borde);font-size:20px;line-height:1;display:flex;align-items:center;justify-content:center;z-index:2}
+.flecha:hover{border-color:var(--oro);color:var(--oro)}
+.flecha.izq{left:-6px}.flecha.der{right:-6px}
+.puntos{display:flex;gap:6px;justify-content:center}
+.puntos button{width:9px;height:9px;border-radius:2px;background:var(--borde);transition:background .2s,width .2s}
+.puntos button.activo{background:var(--oro);width:22px}
 
-.lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin:6px 0 22px}
-.lista div{background:rgba(255,255,255,.03);border:1px solid var(--borde);border-radius:8px;padding:8px 10px;font-size:13px;color:var(--suave)}
-.lista b{display:block;color:var(--texto);font-size:14px}
+/* juegos */
+.filtros{display:flex;gap:8px;overflow-x:auto;padding:4px 0 12px;scrollbar-width:none;margin-top:14px}
+.filtros::-webkit-scrollbar{display:none}
+.filtros button{flex-shrink:0;font-family:'Silkscreen',monospace;font-size:12px;padding:8px 13px;border-radius:999px;border:1px solid var(--borde);color:var(--suave);background:rgba(255,255,255,.02);transition:all .15s}
+.filtros button:hover{color:var(--texto)}
+.filtros button.activo{background:var(--oro);color:#1A1205;border-color:var(--oro)}
+.rejilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+@media (max-width:420px){ .rejilla{grid-template-columns:repeat(2,1fr);gap:8px} }
+.juego{display:flex;gap:10px;align-items:center;text-align:left;padding:9px;border-radius:12px;border:1px solid var(--borde);background:rgba(255,255,255,.025);transition:transform .15s,border-color .15s,background .15s;animation:entra .35s ease both;min-width:0}
+.juego:hover{transform:translateY(-3px);border-color:var(--c,var(--morado));background:rgba(255,255,255,.05)}
+.juego img{width:44px;height:44px;border-radius:10px;flex-shrink:0}
+.juego div{min-width:0}
+.juego b{display:block;font-size:14px;line-height:1.25}
+.juego span{font-size:12px;color:var(--suave);line-height:1.3;display:block}
+@keyframes entra{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
+.ayuda{font-size:13px;color:var(--suave);margin-top:12px;text-align:center}
 
-.rasgos{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:6px 0 22px}
-.rasgo{background:rgba(255,255,255,.03);border:1px solid var(--borde);border-radius:10px;padding:14px}
-.rasgo .ic{font-size:20px;margin-bottom:6px}
+/* ventana */
+dialog{margin:auto;border:2px solid var(--borde);border-radius:18px;background:var(--tarjeta);color:var(--texto);padding:0;max-width:min(92vw,400px);width:100%;box-shadow:0 30px 60px rgba(0,0,0,.6)}
+dialog::backdrop{background:rgba(6,4,14,.75)}
+dialog[open]{animation:sube .25s ease}
+@keyframes sube{from{opacity:0;transform:translateY(20px) scale(.97)}to{opacity:1;transform:none}}
+.vent-cab{height:110px;display:flex;align-items:flex-end;padding:0 20px;background:linear-gradient(135deg,var(--c),#1B1433)}
+.vent-cab img{width:84px;height:84px;border-radius:16px;margin-bottom:-30px;border:3px solid var(--tarjeta)}
+.vent-cuerpo{padding:42px 20px 22px}
+.vent-cuerpo h3{font-size:16px;margin-bottom:6px}
+.vent-cuerpo p{color:var(--suave);margin:12px 0 18px}
+.cerrar{position:absolute;top:10px;right:10px;width:36px;height:36px;border-radius:50%;background:rgba(0,0,0,.45);font-size:16px}
+
+/* corona */
+.fuego-card{border-color:#5A2A2A;background:linear-gradient(180deg,#2A1222,#160B19)}
+.fuego-card h3.grande{color:var(--fuego);font-size:clamp(16px,4vw,22px);margin-bottom:10px}
+.dos{display:grid;gap:26px}
+@media (min-width:860px){ .dos{grid-template-columns:1fr 340px;align-items:start} }
+.marco{position:relative;width:min(100%,340px);margin:0 auto;aspect-ratio:9/16;border-radius:26px;border:6px solid #2A1A2E;background:#000;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.6),0 0 40px rgba(240,122,58,.15)}
+.marco img{width:100%;height:100%;object-fit:cover;object-position:top}
+.marco iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.marco .jugar{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:linear-gradient(180deg,rgba(0,0,0,.1) 30%,rgba(0,0,0,.55))}
+.circulo{width:84px;height:84px;border-radius:50%;background:var(--fuego);color:#200a02;display:flex;align-items:center;justify-content:center;font-size:30px;padding-left:6px;animation:late 1.8s infinite}
+@keyframes late{0%{box-shadow:0 6px 0 var(--fuego2),0 0 0 0 rgba(240,122,58,.55)}70%{box-shadow:0 6px 0 var(--fuego2),0 0 0 22px rgba(240,122,58,0)}100%{box-shadow:0 6px 0 var(--fuego2),0 0 0 0 rgba(240,122,58,0)}}
+.marco .jugar span{font-family:'Press Start 2P',monospace;font-size:11px;color:#fff;text-shadow:2px 2px 0 #000}
+.bajo-marco{display:flex;justify-content:center;gap:10px;margin-top:16px;flex-wrap:wrap}
+.ruta{list-style:none;margin:18px 0 20px;position:relative;padding-left:4px}
+.ruta::before{content:"";position:absolute;left:16px;top:16px;bottom:16px;border-left:3px dashed #5A2A2A}
+.ruta li{position:relative;display:flex;align-items:center;gap:12px;padding:5px 0}
+.ruta i{width:26px;height:26px;flex-shrink:0;border-radius:6px;background:#3A1A26;border:2px solid #7A3A2A;display:flex;align-items:center;justify-content:center;font-style:normal;font-family:'Press Start 2P',monospace;font-size:9px;color:var(--fuego);position:relative;z-index:1}
+.ruta li.jefe i{background:var(--fuego);color:#200a02;border-color:#FFB37A}
+.ruta b{font-size:14px}
+.ruta small{display:block;color:var(--suave);font-size:12px;line-height:1.3}
+.controles{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:13px;color:var(--suave);margin-bottom:14px;align-items:center}
+kbd{font-family:'Silkscreen',monospace;font-size:11px;background:#2A1A2E;border:1px solid #5A2A2A;border-bottom-width:3px;border-radius:5px;padding:1px 6px;color:var(--texto)}
+
+/* engine */
+.rasgos{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:18px 0 6px}
+.rasgo{background:rgba(255,255,255,.03);border:1px solid var(--borde);border-radius:12px;padding:14px;transition:border-color .2s,transform .2s}
+.rasgo:hover{border-color:var(--morado);transform:translateY(-2px)}
+.rasgo .ic{font-size:22px;margin-bottom:4px}
 .rasgo b{display:block;margin-bottom:2px}
 .rasgo span{color:var(--suave);font-size:14px}
 
-.dos{display:grid;gap:22px}
-@media (min-width:860px){ .dos{grid-template-columns:1.1fr 1fr;align-items:center} }
+.demo{display:grid;gap:16px;margin-top:22px;padding:18px;border-radius:14px;border:2px solid var(--morado2);background:linear-gradient(180deg,rgba(139,71,209,.12),rgba(139,71,209,.03))}
+@media (min-width:860px){ .demo{grid-template-columns:1fr 1fr;align-items:start} }
+@media (max-width:420px){ .demo{padding:12px} }
+.demo > div,.dos > div{min-width:0}
+.demo h4{font-family:'Press Start 2P',monospace;font-size:12px;color:#C9A6F2;margin-bottom:6px}
+.vista{border-radius:12px;overflow:hidden;border:3px solid #2A2045;background:#000}
+.vista canvas{width:100%;display:block;aspect-ratio:160/100}
+.charla{display:flex;flex-direction:column;gap:8px;height:190px;overflow-y:auto;padding:10px;border-radius:12px;background:rgba(0,0,0,.25);border:1px solid var(--borde);margin-bottom:10px}
+.burbuja{max-width:88%;padding:8px 12px;border-radius:12px;font-size:14px;line-height:1.4;animation:entra .25s ease both}
+.burbuja.yo{align-self:flex-end;background:var(--oro);color:#1A1205;border-bottom-right-radius:3px}
+.burbuja.ia{align-self:flex-start;background:#2A1F4A;border-bottom-left-radius:3px}
+.burbuja.ia::before{content:"✦ Kingdrax AI";display:block;font-family:'Silkscreen',monospace;font-size:10px;color:#C9A6F2;margin-bottom:2px}
+.sugerencias{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.sugerencias button{font-size:13px;padding:6px 10px;border-radius:999px;border:1px solid var(--morado2);background:rgba(139,71,209,.12);color:#E1D2F7;transition:background .15s}
+.sugerencias button:hover{background:rgba(139,71,209,.3)}
+.escribir{display:flex;gap:8px}
+.escribir input{flex:1;min-width:0;font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--borde);background:rgba(0,0,0,.3);color:var(--texto)}
+.escribir input:focus{outline:2px solid var(--morado);border-color:transparent}
+.escribir button{padding:0 16px;border-radius:10px;background:var(--morado);font-weight:600}
+.nota{font-size:12px;color:var(--suave);margin-top:8px}
 
-.fuego-card{border-color:#5A2A2A;background:linear-gradient(180deg,#2A1222,#170C1A)}
-.fuego-card h3{color:var(--fuego)}
-
+/* contacto */
 .contacto{text-align:center}
-.contacto .tarjeta{max-width:640px;margin:0 auto}
-.correo{font-size:clamp(14px,3.6vw,18px);word-break:break-all;display:inline-block;margin:10px 0 18px}
+.contacto .tarjeta{max-width:680px;margin:0 auto}
+.correo{font-family:'Press Start 2P',monospace;font-size:clamp(11px,3.4vw,17px);word-break:break-all;display:inline-block;margin:14px 0 20px;color:var(--oro);text-decoration:none}
+.contacto .botones{justify-content:center}
 
 footer{border-top:2px solid var(--borde);padding:28px 0 40px;color:var(--suave);font-size:14px}
 footer .envoltura{display:flex;flex-wrap:wrap;gap:12px 24px;justify-content:space-between;align-items:center}
 footer a{color:var(--suave)}
+
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,30px);opacity:0;background:var(--oro);color:#1A1205;font-family:'Press Start 2P',monospace;font-size:11px;padding:12px 16px;border-radius:8px;box-shadow:0 4px 0 var(--oro2);transition:all .25s;z-index:50;pointer-events:none}
+.toast.ver{opacity:1;transform:translate(-50%,0)}
+.moneda{position:fixed;left:0;top:0;width:12px;height:12px;background:var(--oro);border:2px solid var(--oro2);border-radius:2px;z-index:60;pointer-events:none}
+
+@media (prefers-reduced-motion:reduce){
+  *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  .aparece{opacity:1;transform:none}
+}
 </style>
 </head>
 <body>
-<div class="estrellas"></div>
+<canvas id="cielo" aria-hidden="true"></canvas>
 
 <header>
   <div class="envoltura barra">
-    <a class="logo pix" href="#">
-      <svg class="corona" viewBox="0 0 13 10" shape-rendering="crispEdges" aria-hidden="true">
+    <button class="logo pix" id="logo" title="¡Tócame!" aria-label="Kingdrax Studio, ir arriba">
+      <svg viewBox="0 0 13 10" shape-rendering="crispEdges" aria-hidden="true">
         <path fill="#F8CD47" d="M0 2h2v1h1v1h1V1h2v1h1v2h1V3h1V2h2v1h1v7H0z"/>
         <path fill="#C99A1E" d="M0 8h13v2H0z"/>
         <path fill="#8B47D1" d="M3 6h1v1H3zM6 5h1v1H6zM9 6h1v1H9z"/>
       </svg>
       KINGDRAX STUDIO
-    </a>
+    </button>
     <nav class="sk">
-      <a href="#juegos">Juegos</a>
-      <a href="#engine">Engine</a>
-      <a href="#contacto">Contacto</a>
+      <a class="enlace" href="#juegos">Juegos</a>
+      <a class="enlace" href="#corona">Corona</a>
+      <a class="enlace" href="#engine">Engine</a>
+      <a class="enlace" href="#contacto">Contacto</a>
+      <a class="mini-boton" href="#corona">▶ Jugar</a>
     </nav>
   </div>
 </header>
 
 <main>
   <div class="envoltura heroe">
-    <span class="etiqueta sk">Estudio indie de juegos</span>
-    <h1 class="pix">KINGDRAX<br>STUDIO</h1>
-    <p>Hacemos juegos pixel art para jugar en tu teléfono, y la herramienta para que tú hagas los tuyos.</p>
+    <span class="etiqueta sk">Estudio indie de juegos pixel art</span>
+    <h1 class="pix" id="titulo">KINGDRAX<br>STUDIO</h1>
+    <p class="lema">Hacemos juegos pixelados para jugar en tu teléfono, y la herramienta para que tú hagas los tuyos.</p>
     <div class="botones">
-      <a class="boton fuego" href="juegos/corona-de-fuego.html">▶ Jugar Corona de Fuego</a>
-      <a class="boton sec" href="#juegos">Ver juegos</a>
+      <a class="boton fuego" href="#corona">▶ Jugar Corona de Fuego</a>
+      <a class="boton sec" href="#juegos">Ver los 16 juegos</a>
+    </div>
+
+    <div class="arcade" id="arcade" role="button" tabindex="0" aria-label="Minijuego: toca para saltar">
+      <canvas id="lienzo" width="320" height="120" class="pixelado"></canvas>
+      <div class="hud pix">
+        <span id="hudPuntos">0 pts</span>
+        <span class="der"><span id="hudRecord">Récord 0</span><button id="sonido" aria-label="Activar sonido" title="Sonido">🔇</button></span>
+      </div>
+      <div class="aviso" id="aviso"><b>¡CORRE, REY!</b><small>Toca para saltar</small></div>
+    </div>
+    <p class="pie-arcade">Salta los slimes y junta monedas. En compu usa <kbd>Espacio</kbd>.</p>
+
+    <div class="numeros">
+      <div class="numero"><b data-cuenta="16">0</b><span>juegos en Multi-Kingdrax</span></div>
+      <div class="numero"><b data-cuenta="5">0</b><span>niveles de Corona de Fuego</span></div>
+      <div class="numero"><b data-cuenta="7">0</b><span>géneros en el Engine</span></div>
+      <div class="numero"><b data-cuenta="100" data-sufijo="%">0</b><span>pixel art hecho en casa</span></div>
     </div>
   </div>
 
   <section id="juegos">
     <div class="envoltura">
-      <h2 class="titulo-sec pix">Nuestros juegos</h2>
-      <p class="sub">Todos hechos en casa, pixel por pixel.</p>
+      <h2 class="titulo-sec pix aparece">Nuestros juegos</h2>
+      <p class="sub aparece">Todos hechos en casa, pixel por pixel.</p>
 
-      <div class="tarjeta">
+      <div class="tarjeta aparece">
         <div class="cabeza">
-          <img src="img/icono-multi-kingdrax.png" alt="Icono de Multi-Kingdrax">
+          <img src="img/icono-multi-kingdrax.png" alt="Icono de Multi-Kingdrax" class="pixelado">
           <div>
             <h3 class="pix">Multi-Kingdrax</h3>
-            <span class="chip oro sk">16 juegos en 1</span><span class="chip ver sk">Gratis</span><span class="chip mor sk">Pronto en Google Play</span>
+            <span class="chip oro">16 juegos en 1</span><span class="chip ver">Gratis</span><span class="chip mor">Pronto en Google Play</span>
           </div>
         </div>
-        <p class="texto">Dieciséis juegos pixelados en una sola app: arcade, puzles, karts, RPG y más. Eliges uno en el menú y juegas al instante, <b>sin internet</b>, y tu progreso se guarda en tu teléfono.</p>
-        <div class="tira">
-          <div class="tel"><img src="img/mk-1.webp" alt="Menú de Multi-Kingdrax" loading="lazy"></div>
-          <div class="tel"><img src="img/mk-5.webp" alt="Encaja, puzle de bloques" loading="lazy"></div>
-          <div class="tel"><img src="img/mk-6.webp" alt="Derrape, carreras de karts" loading="lazy"></div>
-          <div class="tel"><img src="img/mk-7.webp" alt="Golfito, minigolf" loading="lazy"></div>
-        </div>
-        <div class="lista">
-          <div><b>Bigotes</b>Gato por los tejados</div>
-          <div><b>Órbita</b>Shooter espacial</div>
-          <div><b>Pip</b>Plataformas</div>
-          <div><b>Esporas</b>Sobrevive la noche</div>
-          <div><b>Mil Rostros</b>Roguelite de máscaras</div>
-          <div><b>Umbral</b>Metroidvania</div>
-          <div><b>Encaja</b>Puzle de bloques</div>
-          <div><b>Blub</b>Fusiona y crece</div>
-          <div><b>Ascua</b>RPG por turnos</div>
-          <div><b>Cripta</b>Roguelike</div>
-          <div><b>Veta Negra</b>Cava la mina</div>
-          <div><b>Derrape</b>Karts</div>
-          <div><b>Golfito</b>Minigolf</div>
-          <div><b>Anzuelo</b>Pesca</div>
-          <div><b>Compás</b>Ritmo</div>
-          <div><b>Fortín</b>Defensa de torres</div>
-        </div>
-      </div>
+        <p class="texto">Dieciséis juegos en una sola app: arcade, puzles, karts, RPG y más. Eliges uno y juegas al instante, <b>sin internet</b>, y tu progreso se guarda en tu teléfono.</p>
 
-      <div class="tarjeta fuego-card" style="margin-top:22px">
+        <div class="carrusel" id="carrusel">
+          <button class="flecha izq" aria-label="Anterior">‹</button>
+          <div class="pista">
+            <div class="tel"><img src="img/mk-1.webp" alt="Menú de Multi-Kingdrax" loading="lazy"></div>
+            <div class="tel"><img src="img/mk-5.webp" alt="Encaja, puzle de bloques" loading="lazy"></div>
+            <div class="tel"><img src="img/mk-6.webp" alt="Derrape, carreras de karts" loading="lazy"></div>
+            <div class="tel"><img src="img/mk-7.webp" alt="Golfito, minigolf" loading="lazy"></div>
+          </div>
+          <button class="flecha der" aria-label="Siguiente">›</button>
+          <div class="puntos"></div>
+        </div>
+
+        <div class="filtros" id="filtros"></div>
+        <div class="rejilla" id="rejilla"></div>
+        <p class="ayuda">Toca un juego para ver de qué trata.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="corona">
+    <div class="envoltura">
+      <h2 class="titulo-sec pix aparece">Juega ahora</h2>
+      <p class="sub aparece">Sin descargar nada. Aquí mismo, en tu navegador.</p>
+      <div class="tarjeta fuego-card aparece">
         <div class="dos">
           <div>
-            <h3 class="pix" style="font-size:clamp(15px,3.8vw,20px);margin-bottom:10px">Corona de Fuego</h3>
-            <span class="chip oro sk">Plataformas</span><span class="chip ver sk">Juégalo aquí mismo</span>
-            <p class="texto" style="margin-top:14px">Un rey sin corona, cinco niveles y el <b>Rey Golem</b> esperando en su trono. Corre, salta y pelea por las afueras, el puente de lava y más. Hecho al cien por ciento con Kingdrax Engine.</p>
-            <p class="texto" style="font-size:14px">Funciona en el navegador del celular o la compu. En compu: flechas para moverte y Z / X para saltar y atacar.</p>
-            <a class="boton fuego" href="juegos/corona-de-fuego.html">▶ Jugar ahora</a>
+            <h3 class="pix grande">Corona de Fuego</h3>
+            <span class="chip oro">Plataformas</span><span class="chip ver">Gratis</span><span class="chip mor">Hecho con Kingdrax Engine</span>
+            <p class="texto" style="margin-top:14px">Un rey, una espada de fuego y cinco niveles hasta el trono del <b>Rey Golem</b>. Corre, salta, lanza bolas de fuego y llama una lluvia de meteoros.</p>
+            <ol class="ruta">
+              <li><i>1</i><div><b>Las Afueras</b><small>Aprende a correr y saltar</small></div></li>
+              <li><i>2</i><div><b>Puente de Lava</b><small>No mires abajo</small></div></li>
+              <li><i>3</i><div><b>Cavernas de Magma</b><small>Murciélagos de fuego</small></div></li>
+              <li><i>4</i><div><b>Muralla del Castillo</b><small>Cuidado con los toros de magma</small></div></li>
+              <li class="jefe"><i>★</i><div><b>Trono del Golem</b><small>La pelea final</small></div></li>
+            </ol>
+            <div class="controles">
+              <span><kbd>←</kbd> <kbd>→</kbd></span><span>Moverte</span>
+              <span><kbd>Z</kbd></span><span>Saltar</span>
+              <span><kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd></span><span>Espada, bola de fuego y meteoros</span>
+            </div>
+            <p class="texto" style="font-size:14px">En el celular aparecen botones en la pantalla.</p>
           </div>
-          <div class="tira" style="margin-bottom:0">
-            <div class="tel ancho"><img src="img/corona-0.webp" alt="Pantalla de título de Corona de Fuego" loading="lazy"></div>
-            <div class="tel ancho"><img src="img/corona-2.webp" alt="Pelea contra el Rey Golem" loading="lazy"></div>
-            <div class="tel ancho"><img src="img/corona-3.webp" alt="Nivel Puente de Lava" loading="lazy"></div>
+          <div>
+            <div class="marco" id="marco">
+              <img src="img/corona-0.webp" alt="Pantalla de título de Corona de Fuego">
+              <button class="jugar" id="btnJugar" aria-label="Jugar Corona de Fuego aquí"><span class="circulo">▶</span><span>JUGAR AQUÍ</span></button>
+            </div>
+            <div class="bajo-marco">
+              <a class="boton sec" href="juegos/corona-de-fuego.html" target="_blank" rel="noopener">⛶ Pantalla completa</a>
+            </div>
           </div>
         </div>
       </div>
@@ -201,28 +342,52 @@ footer a{color:var(--suave)}
 
   <section id="engine">
     <div class="envoltura">
-      <h2 class="titulo-sec pix">Kingdrax Engine</h2>
-      <p class="sub">Crea tu propio juego desde el teléfono, sin programar.</p>
-      <div class="tarjeta">
+      <h2 class="titulo-sec pix aparece">Kingdrax Engine</h2>
+      <p class="sub aparece">Crea tu propio juego desde el teléfono, sin programar.</p>
+      <div class="tarjeta aparece">
         <div class="cabeza">
-          <img src="img/icono-kingdrax-engine.png" alt="Icono de Kingdrax Engine">
+          <img src="img/icono-kingdrax-engine.png" alt="Icono de Kingdrax Engine" class="pixelado">
           <div>
             <h3 class="pix">Kingdrax Engine</h3>
-            <span class="chip mor sk">En pruebas</span><span class="chip oro sk">Android</span>
+            <span class="chip mor">En pruebas</span><span class="chip oro">Android</span>
           </div>
         </div>
-        <p class="texto">Escoges el tipo de juego, cambias lo que quieras tocándolo en la pantalla y lo pruebas al momento. Cuando te guste, lo exportas y lo compartes.</p>
-        <div class="tira">
-          <div class="tel"><img src="img/eng-generos.webp" alt="Escoger el género del juego" loading="lazy"></div>
-          <div class="tel"><img src="img/eng-editor.webp" alt="Editor de Kingdrax Engine" loading="lazy"></div>
-          <div class="tel"><img src="img/eng-aventura.webp" alt="Juego de aventura isométrico" loading="lazy"></div>
-          <div class="tel"><img src="img/eng-inicio.webp" alt="Pantalla de inicio del motor" loading="lazy"></div>
+        <p class="texto">Escoges el tipo de juego, tocas cualquier cosa en la pantalla para cambiarla y lo pruebas al momento. Cuando te guste, lo exportas y lo compartes.</p>
+
+        <div class="carrusel" id="carrusel2">
+          <button class="flecha izq" aria-label="Anterior">‹</button>
+          <div class="pista">
+            <div class="tel"><img src="img/eng-generos.webp" alt="Escoger el género del juego" loading="lazy"></div>
+            <div class="tel"><img src="img/eng-editor.webp" alt="Editor de Kingdrax Engine" loading="lazy"></div>
+            <div class="tel"><img src="img/eng-aventura.webp" alt="Juego de aventura isométrico" loading="lazy"></div>
+            <div class="tel"><img src="img/eng-inicio.webp" alt="Pantalla de inicio del motor" loading="lazy"></div>
+          </div>
+          <button class="flecha der" aria-label="Siguiente">›</button>
+          <div class="puntos"></div>
         </div>
+
         <div class="rasgos">
           <div class="rasgo"><div class="ic">🎮</div><b>7 géneros listos</b><span>Corredor, plataformas, shooter, oleadas, aventura isométrica, bloques y fusionar. Vienen más.</span></div>
           <div class="rasgo"><div class="ic">🎨</div><b>Tu propio arte</b><span>Dibuja pixel por pixel, usa una foto o escoge un personaje ya hecho.</span></div>
-          <div class="rasgo"><div class="ic">✨</div><b>Kingdrax AI</b><span>Pídele cambios en español: «hazlo más difícil», «ponle música épica».</span></div>
+          <div class="rasgo"><div class="ic">✨</div><b>Kingdrax AI</b><span>Pídele cambios en español y los hace por ti.</span></div>
           <div class="rasgo"><div class="ic">📤</div><b>Exporta y comparte</b><span>Tu juego sale como un archivo que se abre en cualquier navegador.</span></div>
+        </div>
+
+        <div class="demo">
+          <div>
+            <h4>✦ Prueba Kingdrax AI</h4>
+            <p class="texto" style="font-size:14px;margin-bottom:10px">Pídele un cambio y mira cómo cambia el juego.</p>
+            <div class="vista"><canvas id="vistaIA" width="160" height="100" class="pixelado"></canvas></div>
+          </div>
+          <div>
+            <div class="charla" id="charla" aria-live="polite"></div>
+            <div class="sugerencias" id="sugerencias"></div>
+            <form class="escribir" id="formIA">
+              <input id="entradaIA" placeholder="Escribe: ponle nieve…" autocomplete="off" maxlength="80" aria-label="Pídele algo a Kingdrax AI">
+              <button type="submit">Enviar</button>
+            </form>
+            <p class="nota">Es una demostración: aquí solo entiende cambios sencillos. En el motor conectas tu propia IA.</p>
+          </div>
         </div>
       </div>
     </div>
@@ -230,11 +395,14 @@ footer a{color:var(--suave)}
 
   <section id="contacto" class="contacto">
     <div class="envoltura">
-      <div class="tarjeta">
+      <div class="tarjeta aparece">
         <h2 class="titulo-sec pix">Contacto</h2>
-        <p class="texto" style="margin-bottom:0">¿Dudas, ideas o encontraste un error? Escríbenos.</p>
-        <a class="correo sk" href="mailto:reyesjosehernandezmoreno@gmail.com">reyesjosehernandezmoreno@gmail.com</a>
-        <div class="botones"><a class="boton" href="mailto:reyesjosehernandezmoreno@gmail.com">✉ Mandar correo</a></div>
+        <p class="texto" style="margin-bottom:0">¿Dudas, ideas, o encontraste un error en algún juego? Escríbenos.</p>
+        <a class="correo" href="mailto:kindraxstudio@gmail.com">kindraxstudio@gmail.com</a>
+        <div class="botones">
+          <a class="boton" href="mailto:kindraxstudio@gmail.com">✉ Mandar correo</a>
+          <button class="boton sec" id="copiar">⧉ Copiar correo</button>
+        </div>
       </div>
     </div>
   </section>
@@ -246,5 +414,372 @@ footer a{color:var(--suave)}
     <a href="../privacidad.html">Política de privacidad</a>
   </div>
 </footer>
+
+<dialog id="ventana">
+  <button class="cerrar" id="cerrar" aria-label="Cerrar">✕</button>
+  <div class="vent-cab"><img id="vImg" alt=""></div>
+  <div class="vent-cuerpo">
+    <h3 class="pix" id="vNombre"></h3>
+    <span class="chip mor" id="vGrupo"></span><span class="chip oro" id="vSub"></span>
+    <p id="vDesc"></p>
+    <span class="chip ver">Viene en Multi-Kingdrax · Pronto en Google Play</span>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(function(){
+'use strict';
+var poco = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+function $(s){ return document.querySelector(s); }
+function guardar(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+function leer(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+function visibleEnPantalla(el){ var r=el.getBoundingClientRect(); return r.bottom>0 && r.top<innerHeight; }
+
+/* aviso flotante */
+var tt;
+function toast(t){ var e=$('#toast'); e.textContent=t; e.classList.add('ver'); clearTimeout(tt); tt=setTimeout(function(){ e.classList.remove('ver'); },1800); }
+
+/* sonido: apagado hasta que la persona lo active */
+var ac=null, sonidoOn=false;
+function tono(f,d,tipo,vol){
+  if(!sonidoOn) return;
+  try{
+    ac = ac || new (window.AudioContext||window.webkitAudioContext)();
+    if(ac.state==='suspended') ac.resume();
+    var o=ac.createOscillator(), g=ac.createGain(), t=ac.currentTime;
+    o.type=tipo||'square'; o.frequency.setValueAtTime(f,t);
+    g.gain.setValueAtTime(vol||0.05,t); g.gain.exponentialRampToValueAtTime(0.0001,t+d);
+    o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t+d+0.02);
+  }catch(e){}
+}
+function sMoneda(){ tono(988,.07); setTimeout(function(){ tono(1319,.12); },60); }
+function sSalto(){ tono(420,.12,'square',.035); }
+function sGolpe(){ tono(110,.3,'sawtooth',.06); }
+
+/* cielo de estrellas */
+(function(){
+  var c=$('#cielo'), x=c.getContext('2d'), est=[], W, H;
+  function tam(){ W=c.width=innerWidth; H=c.height=innerHeight; est=[];
+    var n=Math.min(110,Math.round(W*H/9000));
+    for(var i=0;i<n;i++) est.push({x:Math.random()*W,y:Math.random()*H,s:Math.random()<.15?2:1,f:Math.random()*6.28,v:.5+Math.random()*1.5,c:Math.random()<.12?'#F8CD47':(Math.random()<.15?'#B98BEA':'#ffffff')});
+  }
+  tam(); addEventListener('resize',tam);
+  function dib(t){
+    x.clearRect(0,0,W,H);
+    var off=(window.scrollY||0)*0.05;
+    for(var i=0;i<est.length;i++){ var e=est[i];
+      x.globalAlpha=poco?.5:.25+.45*(.5+.5*Math.sin(e.f+t/1000*e.v));
+      x.fillStyle=e.c; x.fillRect(e.x|0,((e.y-off*e.s)%H+H)%H|0,e.s,e.s);
+    }
+    if(!poco) requestAnimationFrame(dib);
+  }
+  requestAnimationFrame(dib);
+})();
+
+/* título con ola */
+(function(){
+  var h=$('#titulo'), k=0;
+  h.innerHTML=['KINGDRAX','STUDIO'].map(function(p){ return p.split('').map(function(ch){ return '<span style="animation-delay:'+(k++*0.08).toFixed(2)+'s">'+ch+'</span>'; }).join(''); }).join('<br>');
+})();
+
+/* logo: lluvia de monedas */
+$('#logo').addEventListener('click',function(){
+  var r=this.getBoundingClientRect(), cx=r.left+20, cy=r.top+r.height/2;
+  if(!poco) for(var i=0;i<14;i++)(function(){
+    var m=document.createElement('div'); m.className='moneda'; document.body.appendChild(m);
+    var vx=(Math.random()-.3)*9, vy=-4-Math.random()*6, x=cx, y=cy, n=0;
+    (function paso(){ n++; x+=vx; y+=vy; vy+=.45; m.style.transform='translate('+x+'px,'+y+'px) rotate('+n*12+'deg)'; m.style.opacity=1-n/60;
+      if(n<60) requestAnimationFrame(paso); else m.remove(); })();
+  })();
+  sMoneda(); window.scrollTo({top:0,behavior:poco?'auto':'smooth'});
+});
+
+/* sprites */
+var REY=[
+ "..Y.Y.Y...",
+ "..YYYYY...",
+ "..HHHHHH..",
+ "..HSSSES..",
+ "..HSSSSS..",
+ "...SSSS...",
+ ".CPPPPPP..",
+ "CCPPGPPPS.",
+ "CCPPGPPP..",
+ "CC.PPPP...",
+ ".C.PPPP..."];
+var PIERNAS=[["...B..B...","..BB..BB.."],["....BB....","...BB....."],["...B..B...","..BB...BB."]];
+var COL={Y:'#F8CD47',H:'#3A2A1A',S:'#F2C29B',E:'#1A1020',P:'#8B47D1',G:'#F8CD47',B:'#2A1E3A'};
+function dibujarRey(x,px,py,frame,capa){
+  var filas=REY.concat(PIERNAS[frame%3]);
+  for(var j=0;j<filas.length;j++) for(var i=0;i<10;i++){ var ch=filas[j][i]; if(ch==='.') continue;
+    x.fillStyle = ch==='C' ? (capa||'#D0453A') : COL[ch]; x.fillRect(px+i,py+j,1,1); }
+}
+function dibujarSlime(x,px,py,t,color){
+  var a=Math.sin(t/120)>0?1:0;
+  x.fillStyle=color||'#F07A3A'; x.fillRect(px+1,py+1+a,8,6-a); x.fillRect(px,py+3+a,10,4-a); x.fillRect(px+2,py+a,6,1);
+  x.fillStyle='#fff'; x.fillRect(px+2,py+3+a,2,2); x.fillRect(px+6,py+3+a,2,2);
+  x.fillStyle='#1A1020'; x.fillRect(px+3,py+4+a,1,1); x.fillRect(px+7,py+4+a,1,1);
+}
+function dibujarMoneda(x,px,py,t){
+  var w=[4,3,1,3][Math.floor(t/110)%4];
+  x.fillStyle='#C99A1E'; x.fillRect(px+2-(w>>1),py,w+2,6);
+  x.fillStyle='#F8CD47'; x.fillRect(px+3-(w>>1),py+1,w,4);
+}
+
+/* minijuego del inicio */
+(function(){
+  var cv=$('#lienzo'), x=cv.getContext('2d'), W=320, H=120, SUELO=100, REYX=40;
+  var arc=$('#arcade'), aviso=$('#aviso'), hP=$('#hudPuntos'), hR=$('#hudRecord');
+  var record=+(leer('kd-record')||0); hR.textContent='Récord '+record;
+  var estado='listo', rey, obs, mon, vel, dist, pts, desp=0, sig, sigM, t0=0, visible=true, corriendo=false, frame=0;
+  var montes=[], torres=[], i;
+  for(i=0;i<12;i++) montes.push({x:i*40,h:18+Math.random()*22});
+  for(i=0;i<6;i++) torres.push({x:i*70+Math.random()*30,h:16+Math.random()*20,w:10+Math.random()*10|0});
+  function reiniciar(){ rey={y:SUELO-13,vy:0,suelo:true}; obs=[]; mon=[]; vel=1.6; dist=0; pts=0; sig=170; sigM=80; }
+  reiniciar();
+  function puntos(){ return Math.floor(dist/10)+pts; }
+  function saltar(){
+    if(estado!=='jugando'){
+      if(estado==='fin' && performance.now()-t0<450) return;
+      reiniciar(); estado='jugando'; aviso.style.display='none'; arrancar();
+    }
+    if(rey.suelo){ rey.vy=-4.3; rey.suelo=false; sSalto(); }
+  }
+  arc.addEventListener('pointerdown',function(e){ if(e.target.closest('button')) return; e.preventDefault(); saltar(); });
+  document.addEventListener('keydown',function(e){
+    if(e.code!=='Space' && e.code!=='ArrowUp') return;
+    var a=document.activeElement, tg=a?a.tagName:'';
+    if(a!==arc && /^(INPUT|TEXTAREA|SELECT|BUTTON|A|IFRAME)$/.test(tg)) return;
+    if($('#ventana').open || !visibleEnPantalla(arc)) return;
+    e.preventDefault(); saltar();
+  });
+  $('#sonido').addEventListener('click',function(e){ e.stopPropagation(); sonidoOn=!sonidoOn; this.textContent=sonidoOn?'🔊':'🔇'; this.setAttribute('aria-label',sonidoOn?'Quitar sonido':'Activar sonido'); if(sonidoOn) sMoneda(); });
+
+  function fondo(t){
+    var g=x.createLinearGradient(0,0,0,H); g.addColorStop(0,'#1A0F33'); g.addColorStop(.6,'#3A1640'); g.addColorStop(1,'#6A2A3A');
+    x.fillStyle=g; x.fillRect(0,0,W,H);
+    x.fillStyle='#F8E3A0'; x.fillRect(262,16,12,12); x.fillStyle='#1E1036'; x.fillRect(266,16,8,8);
+    x.fillStyle='rgba(255,255,255,.6)';
+    for(var i=0;i<22;i++){ var sx=(i*53+17)%W, sy=(i*29+7)%60; if((i+Math.floor(t/500))%7) x.fillRect(sx,sy,1,1); }
+    x.fillStyle='#2B1745';
+    for(i=0;i<montes.length;i++){ var m=montes[i], mx=((m.x-desp*.2)%480+480)%480-40;
+      for(var k=0;k<40;k++){ var hh=m.h*Math.sin(k/40*Math.PI); x.fillRect(mx+k,SUELO-hh-6,1,hh+6);} }
+    for(i=0;i<torres.length;i++){ var o=torres[i], tx=Math.round(((o.x-desp*.5)%420+420)%420-30);
+      x.fillStyle='#1E1033'; x.fillRect(tx,SUELO-o.h,o.w,o.h); for(k=0;k<o.w;k+=3) x.fillRect(tx+k,SUELO-o.h-2,2,2);
+      x.fillStyle='#F8CD47'; x.fillRect(tx+(o.w>>1),SUELO-o.h+5,1,2); }
+    x.fillStyle='#C77B3F'; x.fillRect(0,SUELO,W,2);
+    x.fillStyle='#2A1E3F'; x.fillRect(0,SUELO+2,W,H-SUELO);
+    x.fillStyle='#3A2A55'; for(i=-1;i<W/16+1;i++){ var gx=Math.round(i*16-(desp%16)); x.fillRect(gx+3,SUELO+6,4,2); x.fillRect(gx+11,SUELO+12,3,2); }
+  }
+  function paso(){
+    vel=Math.min(3.6,vel+0.0009); dist+=vel; desp+=vel;
+    rey.vy+=0.2; rey.y+=rey.vy; if(rey.y>=SUELO-13){ rey.y=SUELO-13; rey.vy=0; rey.suelo=true; }
+    sig-=vel;
+    if(sig<=0){ obs.push({x:W+4,c:['#F07A3A','#47D181','#61CFEF'][Math.random()*3|0]}); if(Math.random()<.25 && vel>2.2) obs.push({x:W+16,c:'#F07A3A'}); sig=100+Math.random()*120; }
+    sigM-=vel;
+    if(sigM<=0){ var alto=Math.random()<.5, n=3+(Math.random()*3|0);
+      for(var j=0;j<n;j++) mon.push({x:W+j*12,y:alto?SUELO-40-Math.round(Math.sin(j/(n-1)*Math.PI)*8):SUELO-14}); sigM=140+Math.random()*120; }
+    for(j=obs.length-1;j>=0;j--){ var o=obs[j]; o.x-=vel; if(o.x<-12){ obs.splice(j,1); continue; }
+      if(o.x<REYX+8 && o.x+9>REYX+2 && rey.y+13>SUELO-6){ estado='fin'; t0=performance.now(); sGolpe(); fin(); return; } }
+    for(j=mon.length-1;j>=0;j--){ var m=mon[j]; m.x-=vel; if(m.x<-8){ mon.splice(j,1); continue; }
+      if(m.x<REYX+9 && m.x+6>REYX && m.y<rey.y+13 && m.y+6>rey.y){ mon.splice(j,1); pts+=10; sMoneda(); } }
+    frame = rey.suelo ? Math.floor(dist/9)%3 : 1;
+  }
+  function fin(){
+    var total=puntos();
+    if(total>record){ record=total; guardar('kd-record',record); hR.textContent='Récord '+record; aviso.innerHTML='<b>¡NUEVO RÉCORD! '+total+'</b><small>Toca para jugar otra vez</small>'; }
+    else aviso.innerHTML='<b>¡OUCH! '+total+' PUNTOS</b><small>Toca para jugar otra vez</small>';
+    aviso.style.display='flex';
+  }
+  function dibujar(t){
+    fondo(t);
+    for(var i=0;i<mon.length;i++) dibujarMoneda(x,Math.round(mon[i].x),Math.round(mon[i].y),t);
+    for(i=0;i<obs.length;i++) dibujarSlime(x,Math.round(obs[i].x),SUELO-7,t,obs[i].c);
+    dibujarRey(x,REYX,Math.round(rey.y),frame,'#D0453A');
+    hP.textContent=puntos()+' pts';
+  }
+  var ult=0, acum=0;
+  function bucle(t){
+    if(!visible || document.hidden){ corriendo=false; return; }
+    var dt=Math.min(100,t-(ult||t)); ult=t; acum+=dt;
+    if(estado==='jugando'){ while(acum>=16.67){ paso(); acum-=16.67; if(estado!=='jugando') break; } }
+    else if(estado==='listo'){ desp+=dt*0.036; frame=Math.floor(t/120)%3; acum=0; }
+    dibujar(t);
+    if(estado==='fin'){ corriendo=false; return; }
+    requestAnimationFrame(bucle);
+  }
+  function arrancar(){ if(!corriendo){ corriendo=true; ult=0; acum=0; requestAnimationFrame(bucle); } }
+  if('IntersectionObserver' in window) new IntersectionObserver(function(en){ visible=en[0].isIntersecting; if(visible) arrancar(); }).observe(arc);
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden && visible) arrancar(); });
+  arrancar();
+})();
+
+/* contadores */
+(function(){
+  var els=[].slice.call(document.querySelectorAll('[data-cuenta]'));
+  function correr(e){ var fin=+e.dataset.cuenta, suf=e.dataset.sufijo||'', t0=performance.now(), d=poco?1:1100;
+    (function p(t){ var k=Math.max(0,Math.min(1,(t-t0)/d)); e.textContent=Math.round(fin*(1-Math.pow(1-k,3)))+suf; if(k<1) requestAnimationFrame(p); })(t0); }
+  if(!('IntersectionObserver' in window)){ els.forEach(correr); return; }
+  var io=new IntersectionObserver(function(en){ en.forEach(function(x){ if(x.isIntersecting){ correr(x.target); io.unobserve(x.target);} }); },{threshold:.6});
+  els.forEach(function(e){ io.observe(e); });
+})();
+
+/* aparición al hacer scroll */
+(function(){
+  var els=[].slice.call(document.querySelectorAll('.aparece'));
+  if(poco || !('IntersectionObserver' in window)){ els.forEach(function(e){ e.classList.add('visto'); }); return; }
+  var io=new IntersectionObserver(function(en){ en.forEach(function(x){ if(x.isIntersecting){ x.target.classList.add('visto'); io.unobserve(x.target);} }); },{threshold:.05,rootMargin:'0px 0px -20px 0px'});
+  els.forEach(function(e){ io.observe(e); });
+})();
+
+/* carruseles */
+function carrusel(raiz){
+  var pista=raiz.querySelector('.pista'), items=pista.children, pts=raiz.querySelector('.puntos'), izq=raiz.querySelector('.izq'), der=raiz.querySelector('.der'), tocado=false;
+  for(var i=0;i<items.length;i++)(function(i){ var b=document.createElement('button'); b.setAttribute('aria-label','Imagen '+(i+1)); b.onclick=function(){ tocado=true; ir(i); }; pts.appendChild(b); })(i);
+  function maximo(){ return pista.scrollWidth-pista.clientWidth; }
+  function actual(){ if(pista.scrollLeft>=maximo()-4) return items.length-1; return Math.round(pista.scrollLeft/(items[0].offsetWidth+14)); }
+  function ir(i){ var n=items.length; i=(i+n)%n; pista.scrollTo({left:Math.min(maximo(),items[i].offsetLeft-items[0].offsetLeft),behavior:poco?'auto':'smooth'}); }
+  function pintar(){ var a=actual(); for(var i=0;i<pts.children.length;i++) pts.children[i].classList.toggle('activo',i===a); }
+  pista.addEventListener('scroll',function(){ requestAnimationFrame(pintar); },{passive:true});
+  izq.onclick=function(){ tocado=true; ir(actual()-1); };
+  der.onclick=function(){ tocado=true; ir(pista.scrollLeft>=maximo()-4?0:actual()+1); };
+  ['pointerdown','wheel','touchstart'].forEach(function(ev){ pista.addEventListener(ev,function(){ tocado=true; },{passive:true}); });
+  function revisar(){ var cabe=maximo()>8; izq.style.display=der.style.display=cabe?'':'none'; pts.style.display=cabe?'flex':'none'; pintar(); }
+  revisar(); addEventListener('resize',revisar); addEventListener('load',revisar);
+  if(!poco) setInterval(function(){ if(tocado || maximo()<=8 || document.hidden || !visibleEnPantalla(raiz)) return; ir(pista.scrollLeft>=maximo()-4?0:actual()+1); },3200);
+}
+carrusel($('#carrusel')); carrusel($('#carrusel2'));
+
+/* juegos de Multi-Kingdrax */
+var JUEGOS=[
+ ['bigotes','Bigotes','Arcade','gato por los tejados','Corre por los tejados, salta y junta pescados con tu gato pixelado.','#e6a860'],
+ ['orbita','Órbita','Arcade','shooter espacial','Oleadas, jefes enormes y una nave que mejoras en el hangar.','#61cfef'],
+ ['pip','Pip','Acción','plataformas precisas','Ocho niveles de saltos precisos, impulsos y paredes hasta la cima.','#5cabf3'],
+ ['esporas','Esporas','Acción','sobrevive la noche','Eres un hongo diminuto contra un bosque lleno de bichos. Aguanta hasta el alba.','#47d181'],
+ ['milrostros','Mil Rostros','Acción','roguelite','Arranca máscaras a los caídos y cambia tu forma de luchar en cada intento.','#7d47d1'],
+ ['umbral','Umbral','Acción','la última llama','Un metroidvania oscuro: cruza criptas y una catedral hundida para traer la luz.','#d16047'],
+ ['encaja','Encaja','Puzle','puzle de bloques','Encaja piezas en el tablero, limpia líneas y encadena combos explosivos.','#fdd24a'],
+ ['blub','Blub','Puzle','fusiona y crece','Suelta blubs iguales para fusionarlos hasta crear al Rey Blub.','#ff518a'],
+ ['ascua','Ascua','Aventura','RPG por turnos','Un gólem robó la llama de tu aldea. Recupérala en este RPG pixelado.','#d48243'],
+ ['cripta','Cripta','Aventura','roguelike','Diez pisos de mazmorra que cambian en cada intento. Derrota al Liche.','#7547d1'],
+ ['vetanegra','Veta Negra','Aventura','cava y sobrevive','Cava una mina viva, vende lo que encuentres y llega al corazón que late.','#d47943'],
+ ['derrape','Derrape','Deportes','karts pixel','Karts, derrapes y turbos en cuatro circuitos. ¡Llega primero!','#f8cd47'],
+ ['golfito','Golfito','Deportes','minigolf pixel','Nueve hoyos de minigolf con agua, molinos y rebotes. ¡Busca las 27 estrellas!','#47d157'],
+ ['anzuelo','Anzuelo','Relax','pesca pixel','Lanza, espera el tirón y recoge. 23 especies en cuatro lugares.','#6cc4e3'],
+ ['compas','Compás','Relax','juego de ritmo','Toca la melodía en cuatro carriles. Cuatro canciones, dos dificultades.','#8b47d1'],
+ ['fortin','Fortín','Estrategia','defensa de torres','Levanta torres, frena las oleadas y defiende tu castillo en 4 mapas.','#71d147']
+];
+(function(){
+  var grupos=['Todos','Arcade','Acción','Puzle','Aventura','Deportes','Relax','Estrategia'], fil=$('#filtros'), rej=$('#rejilla'), dlg=$('#ventana');
+  grupos.forEach(function(g,i){ var b=document.createElement('button'); b.textContent=g; if(!i) b.className='activo';
+    b.onclick=function(){ [].forEach.call(fil.children,function(x){ x.classList.remove('activo'); }); b.classList.add('activo'); pintar(g); tono(520,.05); }; fil.appendChild(b); });
+  function pintar(g){
+    rej.innerHTML='';
+    JUEGOS.filter(function(j){ return g==='Todos'||j[2]===g; }).forEach(function(j,k){
+      var b=document.createElement('button'); b.className='juego'; b.style.setProperty('--c',j[5]); b.style.animationDelay=(k*0.03)+'s';
+      b.innerHTML='<img src="img/j-'+j[0]+'.webp" alt="" loading="lazy"><div><b></b><span></span></div>';
+      b.querySelector('b').textContent=j[1]; b.querySelector('span').textContent=j[3];
+      b.onclick=function(){ abrir(j); }; rej.appendChild(b);
+    });
+  }
+  function abrir(j){
+    dlg.style.setProperty('--c',j[5]); $('#vImg').src='img/j-'+j[0]+'.webp'; $('#vImg').alt='Icono de '+j[1];
+    $('#vNombre').textContent=j[1]; $('#vGrupo').textContent=j[2]; $('#vSub').textContent=j[3]; $('#vDesc').textContent=j[4];
+    tono(660,.08);
+    if(dlg.showModal) dlg.showModal(); else dlg.setAttribute('open','');
+  }
+  function cerrar(){ if(dlg.close) dlg.close(); else dlg.removeAttribute('open'); }
+  $('#cerrar').onclick=cerrar;
+  dlg.addEventListener('click',function(e){ if(e.target===dlg) cerrar(); });
+  pintar('Todos');
+})();
+
+/* Corona de Fuego dentro de la página */
+$('#btnJugar').addEventListener('click',function(){
+  var m=$('#marco'), f=document.createElement('iframe');
+  f.src='juegos/corona-de-fuego.html'; f.title='Corona de Fuego'; f.setAttribute('allow','autoplay; fullscreen');
+  m.innerHTML=''; m.appendChild(f);
+  f.addEventListener('load',function(){ try{ f.focus(); f.contentWindow.focus(); }catch(e){} });
+});
+
+/* demo de Kingdrax AI */
+(function(){
+  var cv=$('#vistaIA'), x=cv.getContext('2d'), W=160, H=100, S=82;
+  function base(){ return {noche:false,vel:1,capa:'#D0453A',enemigos:false,lluvia:false,monedas:false,nieve:false}; }
+  var E=base();
+  var COLORES={rojo:'#D0453A',roja:'#D0453A',azul:'#3A7BD5',verde:'#47D181',morado:'#8B47D1',morada:'#8B47D1',dorado:'#F8CD47',dorada:'#F8CD47',amarillo:'#F8CD47',amarilla:'#F8CD47',rosa:'#FF6FB5',negro:'#22182E',negra:'#22182E',blanco:'#F2F2F2',blanca:'#F2F2F2',naranja:'#F07A3A'};
+  function entender(t){
+    t=t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+    var r=[], quitar=/quita|sin |borra|elimina/.test(t);
+    if(/reinicia|como estaba|original|deshaz/.test(t)){ E=base(); return 'Listo, regresé todo como estaba.'; }
+    if(/noche|oscur/.test(t)){ E.noche=true; r.push('puse la noche con estrellas y luna'); }
+    if(/\bdia\b|atardecer|\bsol\b/.test(t)){ E.noche=false; r.push('regresé el atardecer'); }
+    if(/rapid|veloz|corra mas|acelera/.test(t)){ E.vel=Math.min(3,E.vel+1); r.push('el rey ahora corre '+(E.vel>=3?'a toda velocidad':'más rápido')); }
+    if(/lent|despacio|calma/.test(t)){ E.vel=Math.max(.5,E.vel-.5); r.push('bajé la velocidad'); }
+    for(var c in COLORES){ if(new RegExp('\\b'+c+'\\b').test(t)){ E.capa=COLORES[c]; r.push('la capa del rey ahora es '+c); break; } }
+    if(/enemig|slime|monstru|malos/.test(t)){ if(quitar){ E.enemigos=false; r.push('quité los enemigos'); } else { E.enemigos=true; r.push('agregué slimes enemigos, y el rey los salta solito'); } }
+    if(/lluvi|llueva|llover/.test(t)){ if(quitar){ E.lluvia=false; r.push('quité la lluvia'); } else { E.lluvia=true; E.nieve=false; r.push('ahora está lloviendo'); } }
+    if(/niev|nieve/.test(t)){ if(quitar){ E.nieve=false; r.push('quité la nieve'); } else { E.nieve=true; E.lluvia=false; r.push('puse nieve'); } }
+    if(/moneda|\boro\b|dinero/.test(t)){ if(quitar){ E.monedas=false; r.push('quité las monedas'); } else { E.monedas=true; r.push('puse monedas en el camino'); } }
+    if(/dificil/.test(t)){ E.enemigos=true; E.vel=Math.min(3,E.vel+1); r.push('lo hice más difícil: más rápido y con enemigos'); }
+    if(/facil/.test(t)){ E.enemigos=false; E.vel=1; r.push('lo hice más fácil'); }
+    if(!r.length) return 'En esta demo solo sé cambios sencillos: noche, lluvia, nieve, velocidad, enemigos, monedas o el color de la capa. ¡Prueba con uno!';
+    var txt=r.join(', '); return '¡Hecho! '+txt.charAt(0).toUpperCase()+txt.slice(1)+'.';
+  }
+  var charla=$('#charla'), ocupado=false;
+  function burbuja(clase,t){ var b=document.createElement('div'); b.className='burbuja '+clase; b.textContent=t; charla.appendChild(b); charla.scrollTop=charla.scrollHeight; return b; }
+  function pedir(t){
+    t=(t||'').trim(); if(!t||ocupado) return; ocupado=true;
+    burbuja('yo',t);
+    var b=burbuja('ia','…');
+    setTimeout(function(){
+      var r=entender(t), i=0; b.textContent='';
+      (function esc(){ i+=2; b.textContent=r.slice(0,i); charla.scrollTop=charla.scrollHeight; if(i<r.length) setTimeout(esc,16); else { ocupado=false; tono(880,.06,'triangle',.04); } })();
+    },500);
+  }
+  burbuja('ia','¡Hola! Soy Kingdrax AI. Pídeme un cambio para este juego.');
+  [['🌙','Hazlo de noche'],['⚡','Que corra más rápido'],['🔵','Capa azul'],['👾','Ponle enemigos'],['🌧️','Que llueva'],['🪙','Ponle monedas'],['↺','Reiniciar']].forEach(function(s){
+    var b=document.createElement('button'); b.type='button'; b.textContent=s[0]+' '+s[1]; b.onclick=function(){ pedir(s[1]); }; $('#sugerencias').appendChild(b); });
+  $('#formIA').addEventListener('submit',function(e){ e.preventDefault(); var i=$('#entradaIA'); pedir(i.value); i.value=''; });
+  var gotas=[]; for(var i=0;i<40;i++) gotas.push({x:Math.random()*W,y:Math.random()*H,v:.6+Math.random()});
+  var d=0, enem=[120,220], mons=[[90,60],[102,56],[114,60]], visible=true, ult=0;
+  function dib(t){
+    requestAnimationFrame(dib);
+    if(!visible || document.hidden){ ult=0; return; }
+    var dt=Math.min(50,t-(ult||t)); ult=t; d+=dt*0.048*E.vel;
+    var g=x.createLinearGradient(0,0,0,H), i, k;
+    if(E.noche){ g.addColorStop(0,'#070818'); g.addColorStop(1,'#1C1840'); } else { g.addColorStop(0,'#3A2A6A'); g.addColorStop(.55,'#C0507A'); g.addColorStop(1,'#F7A65A'); }
+    x.fillStyle=g; x.fillRect(0,0,W,H);
+    if(E.noche){ x.fillStyle='#fff'; for(i=0;i<18;i++) if((i+(t/400|0))%5) x.fillRect((i*37)%W,(i*23)%50,1,1); x.fillStyle='#F2EBC8'; x.fillRect(128,10,10,10); x.fillStyle='#0A0B20'; x.fillRect(131,10,7,7); }
+    else { x.fillStyle='#FFD27A'; x.fillRect(116,40,18,18); x.fillStyle='#FFE7A8'; x.fillRect(119,43,12,12); }
+    x.fillStyle=E.noche?'#151233':'#5A2A5A';
+    for(i=0;i<8;i++){ var mx=Math.round(((i*34-d*.3)%272+272)%272-34); for(k=0;k<34;k++){ var hh=14*Math.sin(k/34*Math.PI); x.fillRect(mx+k,S-hh,1,hh);} }
+    x.fillStyle=E.nieve?'#E8F0FF':'#4FA34A'; x.fillRect(0,S,W,3);
+    x.fillStyle=E.noche?'#2A1E3F':'#6B3F2A'; x.fillRect(0,S+3,W,H-S);
+    x.fillStyle=E.noche?'#3A2A55':'#83503A'; for(i=-1;i<W/16+1;i++){ var gx=Math.round(i*16-(d%16)); x.fillRect(gx+3,S+7,4,2); x.fillRect(gx+11,S+12,3,2); }
+    if(E.monedas) for(i=0;i<mons.length;i++) dibujarMoneda(x,Math.round(((mons[i][0]-d)%200+200)%200),mons[i][1],t);
+    var salto=0;
+    if(E.enemigos) for(i=0;i<enem.length;i++){ var ex=Math.round(((enem[i]-d)%240+240)%240-20); dibujarSlime(x,ex,S-7,t,i?'#47D181':'#F07A3A');
+      var dx=ex-34; if(dx>-14 && dx<22) salto=Math.max(salto,Math.round(16*Math.sin((dx+14)/36*Math.PI))); }
+    dibujarRey(x,34,S-13-salto,salto?1:Math.floor(d/8)%3,E.capa);
+    if(E.lluvia){ x.fillStyle='rgba(170,200,255,.7)'; gotas.forEach(function(p){ p.y+=3*p.v; p.x-=.6; if(p.y>H){ p.y=-4; p.x=Math.random()*W+10; } x.fillRect(p.x|0,p.y|0,1,3); }); }
+    if(E.nieve){ x.fillStyle='#fff'; gotas.forEach(function(p){ p.y+=.6*p.v; p.x+=Math.sin(t/500+p.v*9)*.3; if(p.y>H){ p.y=-2; p.x=Math.random()*W; } x.fillRect(p.x|0,p.y|0,1,1); }); }
+  }
+  if('IntersectionObserver' in window) new IntersectionObserver(function(en){ visible=en[0].isIntersecting; }).observe(cv);
+  requestAnimationFrame(dib);
+})();
+
+/* copiar correo */
+$('#copiar').addEventListener('click',function(){
+  var c='kindraxstudio@gmail.com';
+  function ok(){ toast('¡Correo copiado!'); sMoneda(); }
+  function viejo(){ var t=document.createElement('textarea'); t.value=c; t.setAttribute('readonly',''); t.style.position='fixed'; t.style.opacity='0'; document.body.appendChild(t); t.select();
+    try{ document.execCommand('copy'); ok(); }catch(e){ toast(c); } t.remove(); }
+  if(navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(c).then(ok,viejo); else viejo();
+});
+})();
+</script>
 </body>
 </html>
