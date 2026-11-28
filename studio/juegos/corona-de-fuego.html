@@ -1,0 +1,2159 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="generator" content="Kingdrax Engine">
+<title>CORONA DE FUEGO</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+canvas{position:fixed;top:0;left:50%;transform:translateX(-50%);height:100%;width:min(100vw,75vh);image-rendering:pixelated;touch-action:none;outline:none}
+</style>
+</head>
+<body>
+<canvas id="juego" aria-label="CORONA DE FUEGO"></canvas>
+<script>
+/* Kingdrax Engine · utilidades compartidas por el editor y el motor de juego */
+(function () {
+  'use strict';
+  const KD = (window.KD = window.KD || {});
+
+  KD.uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  KD.clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  KD.lerp = (a, b, t) => a + (b - a) * t;
+  KD.rand = (a, b) => a + Math.random() * (b - a);
+  KD.rint = (a, b) => Math.floor(a + Math.random() * (b - a + 1));
+  KD.pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  KD.dist = (ax, ay, bx, by) => Math.hypot(bx - ax, by - ay);
+  KD.clone = (o) => JSON.parse(JSON.stringify(o));
+  KD.rng = (seed) => {
+    let s = (seed >>> 0) || 1;
+    return () => {
+      s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0;
+      return s / 4294967296;
+    };
+  };
+  KD.choca = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+  /* ---------- colores ---------- */
+  KD.hexRgb = (hex) => {
+    let h = String(hex || '#000').replace('#', '');
+    if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+    const n = parseInt(h.slice(0, 6), 16) || 0;
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  KD.rgbHex = (r, g, b) => '#' + [r, g, b].map((v) => KD.clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0')).join('');
+  KD.mezcla = (c1, c2, t) => {
+    const a = KD.hexRgb(c1), b = KD.hexRgb(c2);
+    return KD.rgbHex(KD.lerp(a[0], b[0], t), KD.lerp(a[1], b[1], t), KD.lerp(a[2], b[2], t));
+  };
+  KD.aclara = (c, t) => KD.mezcla(c, '#ffffff', t);
+  KD.oscurece = (c, t) => KD.mezcla(c, '#000000', t);
+  KD.alfa = (c, a) => { const [r, g, b] = KD.hexRgb(c); return `rgba(${r},${g},${b},${a})`; };
+  KD.luz = (c) => { const [r, g, b] = KD.hexRgb(c); return (0.299 * r + 0.587 * g + 0.114 * b) / 255; };
+  KD.textoSobre = (c) => (KD.luz(c) > 0.55 ? '#0C0918' : '#FFFFFF');
+
+  KD.COLORES = {
+    negro: '#0C0918', blanco: '#FFFFFF', rojo: '#E0453A', azul: '#3A7BE0', celeste: '#61CFEF',
+    verde: '#47D181', amarillo: '#F8CD47', dorado: '#F8CD47', naranja: '#F0883E', morado: '#8B47D1',
+    rosa: '#FF518A', cafe: '#8A5A34', gris: '#8A84A0', turquesa: '#2EC4B6', violeta: '#7547D1'
+  };
+
+  /* ---------- DOM (solo editor) ---------- */
+  KD.h = function (tag, attrs, ...hijos) {
+    const el = document.createElement(tag);
+    if (attrs) {
+      for (const k in attrs) {
+        const v = attrs[k];
+        if (v == null || v === false) continue;
+        if (k === 'class') el.className = v;
+        else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+        else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+        else if (k === 'html') el.innerHTML = v;
+        else if (v === true) el.setAttribute(k, '');
+        else el.setAttribute(k, v);
+      }
+    }
+    for (const c of hijos.flat(Infinity)) {
+      if (c == null || c === false) continue;
+      el.appendChild(c instanceof Node ? c : document.createTextNode(String(c)));
+    }
+    return el;
+  };
+
+  let toastTimer = null;
+  KD.toast = function (msg) {
+    let t = document.getElementById('kd-toast');
+    if (!t) {
+      t = KD.h('div', { id: 'kd-toast', role: 'status', 'aria-live': 'polite' });
+      document.body.appendChild(t);
+    }
+    t.textContent = msg;
+    t.classList.add('ver');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('ver'), 2400);
+  };
+
+  /* Ventana de confirmar / pedir texto (sin alert ni prompt del navegador) */
+  KD.modal = function ({ titulo, texto, campo, valor, si = 'Aceptar', no = 'Cancelar', peligro = false }) {
+    return new Promise((resolve) => {
+      const input = campo ? KD.h('input', { class: 'campo', value: valor || '', 'aria-label': campo, placeholder: campo }) : null;
+      const cerrar = (r) => { fondo.remove(); resolve(r); };
+      const fondo = KD.h('div', { class: 'modal-fondo', onclick: (e) => { if (e.target === fondo) cerrar(null); } },
+        KD.h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': titulo },
+          KD.h('h2', null, titulo),
+          texto ? KD.h('p', null, texto) : null,
+          input,
+          KD.h('div', { class: 'modal-botones' },
+            no ? KD.h('button', { class: 'btn', onclick: () => cerrar(null) }, no) : null,
+            KD.h('button', { class: 'btn ' + (peligro ? 'peligro' : 'primario'), onclick: () => cerrar(input ? input.value.trim() : true) }, si))));
+      document.body.appendChild(fondo);
+      if (input) { input.focus(); input.select(); input.addEventListener('keydown', (e) => { if (e.key === 'Enter') cerrar(input.value.trim()); }); }
+    });
+  };
+
+  KD.sinAcentos = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '');
+  KD.debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+
+  KD.leerArchivo = (file, como = 'dataurl') => new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = rej;
+    if (como === 'texto') r.readAsText(file); else r.readAsDataURL(file);
+  });
+
+  KD.cargarImagen = (src) => new Promise((res, rej) => {
+    const im = new Image();
+    im.onload = () => res(im);
+    im.onerror = rej;
+    im.src = src;
+  });
+
+  KD.lienzo = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w | 0); c.height = Math.max(1, h | 0); return c; };
+})();
+
+;
+/* Kingdrax Engine · gráficos: letra pixel, formas, arte por defecto y caché de imágenes */
+(function () {
+  'use strict';
+  const KD = (window.KD = window.KD || {});
+
+  /* ================= LETRA PIXEL 5x7 ================= */
+  const G = {
+    A: '.###.|#...#|#...#|#####|#...#|#...#|#...#', B: '####.|#...#|#...#|####.|#...#|#...#|####.',
+    C: '.###.|#...#|#....|#....|#....|#...#|.###.', D: '####.|#...#|#...#|#...#|#...#|#...#|####.',
+    E: '#####|#....|#....|####.|#....|#....|#####', F: '#####|#....|#....|####.|#....|#....|#....',
+    G: '.###.|#...#|#....|#.###|#...#|#...#|.####', H: '#...#|#...#|#...#|#####|#...#|#...#|#...#',
+    I: '.###.|..#..|..#..|..#..|..#..|..#..|.###.', J: '..###|...#.|...#.|...#.|...#.|#..#.|.##..',
+    K: '#...#|#..#.|#.#..|##...|#.#..|#..#.|#...#', L: '#....|#....|#....|#....|#....|#....|#####',
+    M: '#...#|##.##|#.#.#|#.#.#|#...#|#...#|#...#', N: '#...#|#...#|##..#|#.#.#|#..##|#...#|#...#',
+    'Ñ': '.###.|.....|##..#|#.#.#|#..##|#...#|#...#',
+    O: '.###.|#...#|#...#|#...#|#...#|#...#|.###.', P: '####.|#...#|#...#|####.|#....|#....|#....',
+    Q: '.###.|#...#|#...#|#...#|#.#.#|#..#.|.##.#', R: '####.|#...#|#...#|####.|#.#..|#..#.|#...#',
+    S: '.####|#....|#....|.###.|....#|....#|####.', T: '#####|..#..|..#..|..#..|..#..|..#..|..#..',
+    U: '#...#|#...#|#...#|#...#|#...#|#...#|.###.', V: '#...#|#...#|#...#|#...#|#...#|.#.#.|..#..',
+    W: '#...#|#...#|#...#|#.#.#|#.#.#|#.#.#|.#.#.', X: '#...#|#...#|.#.#.|..#..|.#.#.|#...#|#...#',
+    Y: '#...#|#...#|.#.#.|..#..|..#..|..#..|..#..', Z: '#####|....#|...#.|..#..|.#...|#....|#####',
+    0: '.###.|#...#|#..##|#.#.#|##..#|#...#|.###.', 1: '..#..|.##..|..#..|..#..|..#..|..#..|.###.',
+    2: '.###.|#...#|....#|...#.|..#..|.#...|#####', 3: '####.|....#|....#|.###.|....#|....#|####.',
+    4: '...#.|..##.|.#.#.|#..#.|#####|...#.|...#.', 5: '#####|#....|####.|....#|....#|#...#|.###.',
+    6: '..##.|.#...|#....|####.|#...#|#...#|.###.', 7: '#####|....#|...#.|..#..|.#...|.#...|.#...',
+    8: '.###.|#...#|#...#|.###.|#...#|#...#|.###.', 9: '.###.|#...#|#...#|.####|....#|...#.|.##..',
+    '.': '.....|.....|.....|.....|.....|.##..|.##..', ',': '.....|.....|.....|.....|.##..|..#..|.#...',
+    '!': '..#..|..#..|..#..|..#..|..#..|.....|..#..', '?': '.###.|#...#|....#|...#.|..#..|.....|..#..',
+    ':': '.....|.##..|.##..|.....|.##..|.##..|.....', '-': '.....|.....|.....|#####|.....|.....|.....',
+    '+': '.....|..#..|..#..|#####|..#..|..#..|.....', '/': '....#|...#.|...#.|..#..|.#...|.#...|#....',
+    "'": '..#..|..#..|.#...|.....|.....|.....|.....', '(': '...#.|..#..|.#...|.#...|.#...|..#..|...#.',
+    ')': '.#...|..#..|...#.|...#.|...#.|..#..|.#...', '%': '##..#|##.#.|...#.|..#..|.#...|.#.##|#..##',
+    '*': '.....|#...#|.#.#.|..#..|.#.#.|#...#|.....', '=': '.....|.....|#####|.....|#####|.....|.....',
+    '<': '...#.|..#..|.#...|#....|.#...|..#..|...#.', '>': '.#...|..#..|...#.|....#|...#.|..#..|.#...',
+    '♥': '.....|.#.#.|#####|#####|.###.|..#..|.....', '"': '.#.#.|.#.#.|.....|.....|.....|.....|.....',
+    '#': '.#.#.|#####|.#.#.|.#.#.|#####|.#.#.|.....', '_': '.....|.....|.....|.....|.....|.....|#####',
+    '·': '.....|.....|.....|..#..|.....|.....|.....', '¡': '..#..|.....|..#..|..#..|..#..|..#..|..#..', '¿': '..#..|.....|..#..|.#...|#....|#...#|.###.', '&': '.##..|#..#.|.##..|.#...|#.#.#|#..#.|.##.#',
+    ' ': '.....|.....|.....|.....|.....|.....|.....'
+  };
+  const GLIFOS = {};
+  for (const k in G) GLIFOS[k] = G[k].split('|');
+  const normal = (ch) => {
+    if (ch === 'ñ' || ch === 'Ñ') return 'Ñ';
+    if (GLIFOS[ch]) return ch;
+    const u = KD.sinAcentos(ch).toUpperCase();
+    return GLIFOS[u] ? u : '?';
+  };
+
+  const cacheTexto = new Map();
+  KD.Texto = {
+    ancho(str, tam = 1) { return Math.max(0, String(str).length * 6 - 1) * tam; },
+    alto(tam = 1) { return 7 * tam; },
+    lienzo(str, color = '#fff', tam = 1, sombra = null) {
+      str = String(str);
+      const clave = str + '|' + color + '|' + tam + '|' + sombra;
+      let c = cacheTexto.get(clave);
+      if (c) return c;
+      const s = sombra ? 1 : 0;
+      c = KD.lienzo(this.ancho(str, tam) + s * tam, 7 * tam + s * tam);
+      const x = c.getContext('2d');
+      const pinta = (col, dx, dy) => {
+        x.fillStyle = col;
+        let cx = 0;
+        for (const ch of str) {
+          const g = GLIFOS[normal(ch)];
+          for (let r = 0; r < 7; r++) for (let q = 0; q < 5; q++) if (g[r][q] === '#') x.fillRect(cx + q * tam + dx, r * tam + dy, tam, tam);
+          cx += 6 * tam;
+        }
+      };
+      if (sombra) pinta(sombra, tam, tam);
+      pinta(color, 0, 0);
+      if (cacheTexto.size > 400) cacheTexto.delete(cacheTexto.keys().next().value);
+      cacheTexto.set(clave, c);
+      return c;
+    },
+    dibujar(ctx, str, x, y, o = {}) {
+      const c = this.lienzo(str, o.color || '#fff', o.tam || 1, o.sombra === undefined ? '#0C0918' : o.sombra);
+      let dx = x;
+      if (o.alinear === 'centro') dx = x - Math.floor(c.width / 2);
+      else if (o.alinear === 'der') dx = x - c.width;
+      ctx.drawImage(c, Math.round(dx), Math.round(y));
+      return c.width;
+    },
+    /* parte el texto en renglones que quepan en "ancho" */
+    renglones(str, ancho, tam = 1) {
+      const max = Math.max(1, Math.floor((ancho / tam + 1) / 6));
+      const out = [];
+      for (const parrafo of String(str).split('\n')) {
+        let linea = '';
+        for (const pal of parrafo.split(' ')) {
+          const prueba = linea ? linea + ' ' + pal : pal;
+          if (prueba.length > max && linea) { out.push(linea); linea = pal; } else linea = prueba;
+        }
+        out.push(linea);
+      }
+      return out;
+    }
+  };
+
+  /* ================= FORMAS ================= */
+  KD.FORMAS = ['cuadrado', 'redondo', 'pildora', 'escudo', 'pergamino', 'cristal', 'hexagono', 'estrella'];
+  KD.FORMAS_NOMBRE = { cuadrado: 'Cuadrado', redondo: 'Redondo', pildora: 'Píldora', escudo: 'Escudo', pergamino: 'Pergamino', cristal: 'Cristal', hexagono: 'Hexágono', estrella: 'Estrella' };
+  KD.trazarForma = function (ctx, forma, x, y, w, h, radio = 4) {
+    ctx.beginPath();
+    const r = Math.min(radio, w / 2, h / 2);
+    switch (forma) {
+      case 'redondo': ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); break;
+      case 'pildora': { const rr = h / 2; ctx.moveTo(x + rr, y); ctx.lineTo(x + w - rr, y); ctx.arc(x + w - rr, y + rr, rr, -Math.PI / 2, Math.PI / 2); ctx.lineTo(x + rr, y + h); ctx.arc(x + rr, y + rr, rr, Math.PI / 2, Math.PI * 1.5); break; }
+      case 'escudo': ctx.moveTo(x, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + h * 0.6); ctx.lineTo(x + w / 2, y + h); ctx.lineTo(x, y + h * 0.6); break;
+      case 'pergamino': ctx.moveTo(x + r * 2, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + h - r * 2); ctx.quadraticCurveTo(x + w, y + h, x + w - r * 2, y + h); ctx.lineTo(x, y + h); ctx.lineTo(x, y + r * 2); ctx.quadraticCurveTo(x, y, x + r * 2, y); break;
+      case 'cristal': ctx.moveTo(x + w / 2, y); ctx.lineTo(x + w, y + h / 2); ctx.lineTo(x + w / 2, y + h); ctx.lineTo(x, y + h / 2); break;
+      case 'hexagono': { const q = Math.min(w / 4, h / 2); ctx.moveTo(x + q, y); ctx.lineTo(x + w - q, y); ctx.lineTo(x + w, y + h / 2); ctx.lineTo(x + w - q, y + h); ctx.lineTo(x + q, y + h); ctx.lineTo(x, y + h / 2); break; }
+      case 'estrella': { const cx = x + w / 2, cy = y + h / 2; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5; const rad = i % 2 ? 0.45 : 1; const px = cx + Math.cos(a) * (w / 2) * rad, py = cy + Math.sin(a) * (h / 2) * rad; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } break; }
+      default:
+        ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+    }
+    ctx.closePath();
+  };
+
+  /* ================= ARTE POR DEFECTO (pixel art) ================= */
+  const P = {
+    a: '#A99BC9', b: '#CFC6EA', c: '#F2C9A0', d: '#0C0918', e: '#7547D1', f: '#5A3A9A', g: '#F8CD47', h: '#33206A', i: '#1D1736', j: '#D16047',
+    k: '#8B47D1', l: '#F0883E', m: '#3A7BE0', n: '#2A5BB0', t: '#8A5A34', w: '#FFFFFF'
+  };
+  const D = {};
+  const def = (nombre, filas, paleta) => { D[nombre] = { filas, paleta: Object.assign({}, P, paleta || {}) }; };
+
+  // Caballero (por partes)
+  def('caballero.cabeza.frente', ['..abba..', '.abbbba.', 'aabbbbaa', 'acdccdca', 'acccccca', '.acccca.', '..aaaa..']);
+  def('caballero.cabeza.espalda', ['..abba..', '.abbbba.', 'aabbbbaa', 'aaaaaaaa', 'aaaaaaaa', '.aaaaaa.', '..aaaa..']);
+  def('caballero.cabeza.lado', ['..abba..', '.abbbba.', '.abbbbaa', '.aaccdca', '.aaccccc', '..accca.', '..aaaa..']);
+  def('caballero.torso.frente', ['.eeeeee.', 'eeeggeee', 'eeeeeeee', 'eeeeeeee', 'gggggggg', '.ffffff.']);
+  def('caballero.torso.espalda', ['.jjjjjj.', 'jjjjjjjj', 'jjjjjjjj', 'jjjjjjjj', 'jjjjjjjj', '.jjjjjj.']);
+  def('caballero.torso.lado', ['jeeee.', 'jeeeee', 'jeeeee', 'jeeeee', 'jggggg', '.ffff.']);
+  def('caballero.brazo', ['ff', 'ee', 'ee', 'ee', 'cc']);
+  def('caballero.pierna', ['hhh', 'hhh', 'hhh', 'iii', 'iii']);
+  def('caballero.arma', ['.b.', '.b.', '.b.', '.b.', '.b.', 'ggg', '.a.']);
+  // Maga
+  def('maga.cabeza.frente', ['...k....', '..kkk...', '.kkkkk..', 'kkkkkkkk', '.lcdcdl.', '.lccccl.', '.llccll.', '..l..l..']);
+  def('maga.cabeza.espalda', ['...k....', '..kkk...', '.kkkkk..', 'kkkkkkkk', '.llllll.', '.llllll.', '.llllll.', '..llll..']);
+  def('maga.cabeza.lado', ['....k...', '...kkk..', '..kkkkk.', 'kkkkkkkk', '..lccdc.', '..lcccc.', '..llcc..', '..ll....']);
+  def('maga.torso.frente', ['.mmmmmm.', 'mmmggmmm', 'mmmmmmmm', 'mmmmmmmm', 'mmmmmmmm', 'mnnnnnnm', 'nnnnnnnn']);
+  def('maga.torso.espalda', ['.mmmmmm.', 'mmmmmmmm', 'mmmmmmmm', 'mmmmmmmm', 'mmmmmmmm', 'mnnnnnnm', 'nnnnnnnn']);
+  def('maga.torso.lado', ['.mmmm.', 'mmmmmm', 'mmmmmm', 'mmmmmm', 'mmmmmm', 'mnnnnm', 'nnnnnn']);
+  def('maga.brazo', ['mm', 'mm', 'mm', 'mm', 'cc']);
+  def('maga.pierna', ['nnn', 'iii']);
+  def('maga.arma', ['.g.', 'ggg', '.g.', '.t.', '.t.', '.t.', '.t.', '.t.', '.t.', '.t.']);
+  // Gato (sprite completo)
+  const go = { o: '#E6A860', s: '#C4873F', p: '#FF518A' };
+  def('gato.lado', ['.........o...o..', '.........oo.oo..', 'o........ooooo..', 'o........odoodo.', '.o.......ooopoo.', '.oooooooooooooo.', '..oosoosoosoooo.', '..oooooooooooo..', '..oo.oo...oo.oo.', '..oo.oo...oo.oo.'], go);
+  def('gato.frente', ['.o........o.', '.oo......oo.', '.oooooooooo.', 'oooooooooooo', 'ooodoooodooo', 'oooooppooooo', '.oooooooooo.', '..oooooooo..', '.oooooooooo.', '.oo.oooo.oo.', '.oo.oooo.oo.'], go);
+  def('gato.espalda', ['.o........o.', '.oo......oo.', '.oooooooooo.', 'oooooooooooo', 'oooooooooooo', 'oooosooosooo', '.oooooooooo.o', '..oooooooo.o.', '.oooooooooo.', '.oo.oooo.oo.', '.oo.oooo.oo.'], go);
+  // Nave
+  def('nave.frente', ['......w......', '.....wbw.....', '.....wbw.....', '....wwbww....', '....wcccw....', '...wwcccww...', '..rwwwwwwwr..', '.rrwwwwwwwrr.', 'rrrwwwwwwwrrr', 'rr.wwrrrww.rr', 'r...ww.ww...r'],
+    { w: '#CFC6EA', b: '#8A84A0', c: '#61CFEF', r: '#E0453A' });
+  // Enemigos
+  def('slime', ['....gggg....', '..ggGGgggg..', '.ggGgggggggg', 'ggdwggggdwgg', 'ggddggggddgg', 'gggggggggggg', 'gggggddggggg', 'hhhhhhhhhhhh', '.hhhhhhhhhh.'],
+    { g: '#47D181', G: '#A8F0C6', h: '#2E9E5B' });
+  def('murcielago', ['m.....mm.....m', 'mm...mmmm...mm', 'mmm.mmmmmm.mmm', 'mmmmmyMMymmmmm', 'mmmmmMMMMmmmmm', '.mmm.MMMM.mmm.', '..m...MM...m..', '......ww......'],
+    { m: '#7547D1', M: '#4B2C8F', y: '#F8CD47' });
+  def('ojo', ['...eeee...', '.eeeeeeee.', 'eewwwwwwee', 'ewwwiiwwwe', 'ewwiddiwwe', 'ewwiddiwwe', 'ewwwiiwwwe', 'eewwwwwwee', '.eeeeeeee.', '..e.e.e.e.'],
+    { e: '#D16047', w: '#F3EEFF', i: '#3A7BE0' });
+  def('naveEnemiga', ['r.........r', 'rr.......rr', 'rrrppppprrr', '.rppyyyppr.', '..ppyyypp..', '...ppppp...', '....ppp....', '.....p.....'],
+    { p: '#8B47D1', r: '#FF518A', y: '#F8CD47' });
+  // Objetos y mundo
+  def('corazon', ['.rr.rr.', 'rwrrrrr', 'rrrrrrr', '.rrrrr.', '..rrr..', '...r...'], { r: '#FF518A', w: '#FFFFFF' });
+  def('corazonVacio', ['.rr.rr.', 'rrrrrrr', 'rrrrrrr', '.rrrrr.', '..rrr..', '...r...'], { r: '#4A3A6A' });
+  def('moneda', ['..oooo..', '.oyyyyo.', 'oyywyyyo', 'oywyyyyo', 'oyyyyyyo', 'oyyyyyyo', '.oyyyyo.', '..oooo..'], { o: '#C48A1F', y: '#F8CD47', w: '#FFF4C2' });
+  def('pescado', ['....bbbb...', 'b..bbbbbbb.', 'bbbbbbbbwdb', 'bbbbbbbbbbb', 'b..bbbbbbb.', '....bbbb...'], { b: '#61CFEF' });
+  def('gema', ['.ggggg.', 'gGGgggg', 'gGggggg', '.ggggg.', '..ggg..', '...g...'], { g: '#2EC4B6', G: '#A8F0E6' });
+  def('cofre', ['.cccccccccc.', 'cCCCCCCCCCCc', 'cCCCCCCCCCCc', 'gggggyyggggg', 'cCCCCyyCCCCc', 'cCCCCCCCCCCc', 'cCCCCCCCCCCc', 'cccccccccccc'], { c: '#6B3F1E', C: '#A0662F', y: '#FFF4C2' });
+  def('caja', ['bbbbbbbbbbbb', 'bCCCCCCCCCCb', 'bCbCCCCCCbCb', 'bCCbCCCCbCCb', 'bCCCbCCbCCCb', 'bCCCCbbCCCCb', 'bCCCCbbCCCCb', 'bCCCbCCbCCCb', 'bCCbCCCCbCCb', 'bCbCCCCCCbCb', 'bCCCCCCCCCCb', 'bbbbbbbbbbbb'], { b: '#6B3F1E', C: '#C48A4F' });
+  def('pinchos', ['..w...w.', '..w...w.', '.www.www', '.www.www', 'wwwwwwww', 'gggggggg'], { w: '#CFC6EA', g: '#8A84A0' });
+  def('bandera', ['p.......', 'pyyyyy..', 'pyyyyyy.', 'pyyyyy..', 'p.......', 'p.......', 'p.......', 'p.......', 'p.......', 'p.......', 'p.......', 'ppp.....'], { p: '#CFC6EA', y: '#F8CD47' });
+  def('estrella', ['...y...', '...y...', 'yyyyyyy', '.yyyyy.', '..yyy..', '.yy.yy.', 'y.....y'], { y: '#F8CD47' });
+  def('arbol', ['....gggg....', '..gggGgggg..', '.ggGGgggggg.', 'gggGgggggggg', 'gggggggggGgg', 'gggggggggggg', '.gggggggggg.', '..gggggggg..', '.....tt.....', '.....tt.....', '....tttt....'], { g: '#47D181', G: '#A8F0C6' });
+  def('roca', ['...gggg...', '.ggGGgggg.', 'ggGggggggg', 'gggggggggg', 'gggggggggg', 'hhhhhhhhhh'], { g: '#8A84A0', G: '#CFC6EA', h: '#5A5470' });
+  def('pocion', ['..bb..', '..bb..', '.rrrr.', 'rrwrrr', 'rrrrrr', '.rrrr.'], { b: '#8A5A34', r: '#E0453A' });
+  def('llave', ['.yyy.....', 'y...yyyyy', 'y...y.y.y', '.yyy.....'], { y: '#F8CD47' });
+
+  KD.ARTE_DEF = D;
+  /* tamaño lógico de un dibujo (los de Dibujo Art se guardan en alta resolución) */
+  KD.aw = (c) => (c ? c.width * (c.ea || 1) : 0);
+  KD.ah = (c) => (c ? c.height * (c.ea || 1) : 0);
+
+  /* ================= CACHÉ DE IMÁGENES ================= */
+  const cacheDef = new Map();
+  const cacheSrc = new Map(); // dataURL -> canvas (cargado)
+  const cacheTinte = new Map();
+
+  KD.Arte = {
+    lista() { return Object.keys(D); },
+    def(nombre) {
+      if (cacheDef.has(nombre)) return cacheDef.get(nombre);
+      const d = D[nombre];
+      if (!d) return null;
+      const h = d.filas.length, w = Math.max(...d.filas.map((f) => f.length));
+      const c = KD.lienzo(w, h), x = c.getContext('2d');
+      d.filas.forEach((fila, y) => { for (let i = 0; i < fila.length; i++) { const col = d.paleta[fila[i]]; if (fila[i] !== '.' && col) { x.fillStyle = col; x.fillRect(i, y, 1, 1); } } });
+      cacheDef.set(nombre, c);
+      return c;
+    },
+    /* Precarga imágenes (dataURL) para que se puedan dibujar sin esperar */
+    precargar(srcs) {
+      return Promise.all([...new Set(srcs.filter(Boolean))].map((src) => {
+        if (cacheSrc.has(src)) return null;
+        return KD.cargarImagen(src).then((im) => {
+          const c = KD.lienzo(im.naturalWidth || im.width, im.naturalHeight || im.height);
+          c.getContext('2d').drawImage(im, 0, 0);
+          cacheSrc.set(src, c);
+        }).catch(() => null);
+      }));
+    },
+    desdeSrc(src) { return cacheSrc.get(src) || null; },
+    /* arte = { src?: dataURL, base?: nombre } → canvas o null */
+    de(arte, porDefecto) {
+      if (arte && arte.src) { const c = cacheSrc.get(arte.src); if (c) { c.ea = arte.esc && arte.esc < 1 ? arte.esc : 1; return c; } }
+      const base = (arte && arte.base) || porDefecto;
+      return base ? this.def(base) : null;
+    },
+    teñido(lienzo, color, clave) {
+      if (!lienzo || !color) return lienzo;
+      const k = clave + '|' + color;
+      if (cacheTinte.has(k)) return cacheTinte.get(k);
+      const c = KD.lienzo(lienzo.width, lienzo.height), x = c.getContext('2d');
+      x.drawImage(lienzo, 0, 0);
+      const img = x.getImageData(0, 0, c.width, c.height), d = img.data;
+      const [tr, tg, tb] = KD.hexRgb(color);
+      for (let i = 0; i < d.length; i += 4) {
+        if (!d[i + 3]) continue;
+        const l = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+        if (l < 0.12 || l > 0.93) continue; // conserva ojos y brillos
+        d[i] = tr * (l + 0.35); d[i + 1] = tg * (l + 0.35); d[i + 2] = tb * (l + 0.35);
+      }
+      x.putImageData(img, 0, 0);
+      c.ea = lienzo.ea || 1;
+      cacheTinte.set(k, c);
+      return c;
+    },
+    blanco(lienzo) {
+      if (!lienzo) return lienzo;
+      const k = '__blanco';
+      if (lienzo[k]) return lienzo[k];
+      const c = KD.lienzo(lienzo.width, lienzo.height), x = c.getContext('2d');
+      x.drawImage(lienzo, 0, 0);
+      x.globalCompositeOperation = 'source-in';
+      x.fillStyle = '#fff';
+      x.fillRect(0, 0, c.width, c.height);
+      c.ea = lienzo.ea || 1;
+      lienzo[k] = c;
+      return c;
+    },
+    limpiar() { cacheSrc.clear(); cacheTinte.clear(); }
+  };
+
+  /* Dibuja un lienzo centrado en (x, yPie) con espejo/escala/alfa */
+  KD.dibujarSprite = function (ctx, lienzo, x, y, o = {}) {
+    if (!lienzo) return;
+    const esc = o.esc || 1, w = KD.aw(lienzo) * esc * (o.escX || 1), h = KD.ah(lienzo) * esc * (o.escY || 1);
+    ctx.save();
+    if (o.alfa != null) ctx.globalAlpha *= o.alfa;
+    ctx.translate(Math.round(x), Math.round(y));
+    if (o.rot) ctx.rotate(o.rot);
+    if (o.espejo) ctx.scale(-1, 1);
+    const ancla = o.ancla || 'pie';
+    const oy = ancla === 'centro' ? -h / 2 : ancla === 'arriba' ? 0 : -h;
+    ctx.drawImage(lienzo, -w / 2, oy, w, h);
+    ctx.restore();
+  };
+})();
+
+;
+/* Kingdrax Engine · sonido retro sintetizado (sin archivos) + sonidos propios del usuario */
+(function () {
+  'use strict';
+  const KD = (window.KD = window.KD || {});
+
+  let ctx = null, maestro = null, busMusica = null, busSfx = null;
+  const propios = new Map(); // dataURL -> AudioBuffer
+  let musica = null;
+
+  function iniciar() {
+    if (ctx) return ctx;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    ctx = new AC();
+    maestro = ctx.createGain(); maestro.gain.value = 0.8; maestro.connect(ctx.destination);
+    busMusica = ctx.createGain(); busMusica.gain.value = 0.35; busMusica.connect(maestro);
+    busSfx = ctx.createGain(); busSfx.gain.value = 0.7; busSfx.connect(maestro);
+    return ctx;
+  }
+
+  function tono(tipo, f0, f1, dur, vol = 0.3, cuando = 0, destino) {
+    const c = iniciar(); if (!c) return;
+    const t = c.currentTime + cuando;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = tipo;
+    o.frequency.setValueAtTime(Math.max(20, f0), t);
+    if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+    o.connect(g); g.connect(destino || busSfx);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+  let bufRuido = null;
+  function ruido(dur, vol = 0.3, filtro = 2000, cuando = 0, destino) {
+    const c = iniciar(); if (!c) return;
+    if (!bufRuido) {
+      bufRuido = c.createBuffer(1, c.sampleRate, c.sampleRate);
+      const d = bufRuido.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const t = c.currentTime + cuando;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = bufRuido; f.type = 'lowpass'; f.frequency.value = filtro;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+    s.connect(f); f.connect(g); g.connect(destino || busSfx);
+    s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.02);
+  }
+
+  const SFX = {
+    clic: () => tono('square', 880, 660, 0.05, 0.15),
+    confirmar: () => { tono('square', 660, 660, 0.06, 0.18); tono('square', 990, 990, 0.08, 0.18, 0.06); },
+    cancelar: () => tono('square', 440, 220, 0.12, 0.18),
+    salto: () => tono('square', 300, 700, 0.14, 0.2),
+    moneda: () => { tono('square', 988, 988, 0.05, 0.18); tono('square', 1319, 1319, 0.16, 0.18, 0.05); },
+    golpe: () => { ruido(0.08, 0.35, 1800); tono('square', 220, 80, 0.08, 0.2); },
+    dano: () => { tono('sawtooth', 300, 90, 0.25, 0.25); ruido(0.12, 0.2, 900); },
+    disparo: () => tono('square', 1200, 300, 0.08, 0.12),
+    explosion: () => { ruido(0.45, 0.45, 700); tono('triangle', 120, 40, 0.4, 0.3); },
+    magia: () => { for (let i = 0; i < 4; i++) tono('triangle', 600 + i * 220, 900 + i * 220, 0.1, 0.12, i * 0.04); },
+    fuego: () => { ruido(0.3, 0.3, 1200); tono('sawtooth', 200, 120, 0.25, 0.12); },
+    hielo: () => { for (let i = 0; i < 3; i++) tono('sine', 1800 - i * 300, 2400 - i * 300, 0.12, 0.12, i * 0.05); },
+    rayo: () => { ruido(0.15, 0.4, 5000); tono('square', 1500, 200, 0.15, 0.15); },
+    veneno: () => { tono('sine', 300, 180, 0.2, 0.18); tono('sine', 260, 150, 0.2, 0.12, 0.08); },
+    curar: () => { [523, 659, 784, 1047].forEach((f, i) => tono('triangle', f, f, 0.12, 0.14, i * 0.07)); },
+    escudo: () => tono('triangle', 400, 800, 0.3, 0.16),
+    dash: () => ruido(0.15, 0.25, 3000),
+    powerup: () => { [440, 554, 659, 880, 1109].forEach((f, i) => tono('square', f, f, 0.07, 0.14, i * 0.05)); },
+    nivel: () => { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tono('square', f, f, 0.09, 0.15, i * 0.08)); },
+    muerte: () => { [392, 330, 262, 196].forEach((f, i) => tono('square', f, f * 0.95, 0.16, 0.18, i * 0.14)); },
+    victoria: () => { [523, 523, 523, 659, 784, 659, 784, 1047].forEach((f, i) => tono('square', f, f, 0.12, 0.16, i * 0.11)); },
+    pop: () => tono('sine', 500, 1200, 0.08, 0.2),
+    linea: () => { tono('square', 784, 1568, 0.2, 0.15); ruido(0.12, 0.12, 4000); },
+    rebote: () => tono('triangle', 200, 500, 0.08, 0.2),
+    paso: () => ruido(0.03, 0.08, 1200)
+  };
+  KD.SFX_NOMBRES = { clic: 'Clic retro', confirmar: 'Confirmar', cancelar: 'Cancelar', salto: 'Salto', moneda: 'Moneda', golpe: 'Golpe', dano: 'Daño', disparo: 'Disparo', explosion: 'Explosión', magia: 'Magia', fuego: 'Fuego', hielo: 'Hielo', rayo: 'Rayo', veneno: 'Veneno', curar: 'Curación', escudo: 'Escudo', dash: 'Dash', powerup: 'Mejora', nivel: 'Subir nivel', muerte: 'Perder', victoria: 'Victoria', pop: 'Pop', linea: 'Línea', rebote: 'Rebote', ninguno: 'Ninguno' };
+
+  /* ---------- música por estilos ---------- */
+  const N = (n) => 440 * Math.pow(2, (n - 69) / 12);
+  const ESTILOS = {
+    aventura: { bpm: 112, escala: [0, 2, 4, 7, 9], raiz: 57, bajo: [0, 0, 5, 7], onda: 'square' },
+    arcade: { bpm: 140, escala: [0, 3, 5, 7, 10], raiz: 60, bajo: [0, 5, 3, 7], onda: 'square' },
+    misterio: { bpm: 84, escala: [0, 1, 3, 7, 8], raiz: 52, bajo: [0, 0, 1, 0], onda: 'triangle' },
+    batalla: { bpm: 152, escala: [0, 2, 3, 7, 8], raiz: 55, bajo: [0, 3, 5, 3], onda: 'sawtooth' },
+    relax: { bpm: 90, escala: [0, 2, 4, 7, 11], raiz: 60, bajo: [0, 4, 5, 4], onda: 'triangle' },
+    espacio: { bpm: 124, escala: [0, 2, 5, 7, 9], raiz: 50, bajo: [0, 0, 7, 5], onda: 'square' }
+  };
+  KD.MUSICA_NOMBRES = { aventura: 'Aventura', arcade: 'Arcade', misterio: 'Misterio', batalla: 'Batalla', relax: 'Relax', espacio: 'Espacio', ninguna: 'Sin música' };
+
+  function crearMusica(estilo, semilla = 7) {
+    const E = ESTILOS[estilo];
+    if (!E) return null;
+    const r = KD.rng(semilla);
+    const melodia = [];
+    for (let i = 0; i < 32; i++) melodia.push(r() < 0.72 ? E.escala[Math.floor(r() * E.escala.length)] + (r() < 0.3 ? 12 : 0) : null);
+    const paso = 60 / E.bpm / 2;
+    let i = 0, siguiente = 0, timer = null;
+    return {
+      iniciar() {
+        const c = iniciar(); if (!c) return;
+        siguiente = c.currentTime + 0.1;
+        timer = setInterval(() => {
+          while (siguiente < c.currentTime + 0.3) {
+            const t0 = siguiente - c.currentTime;
+            const n = melodia[i % 32];
+            if (n != null) tono(E.onda, N(E.raiz + 12 + n), N(E.raiz + 12 + n), paso * 0.9, 0.09, t0, busMusica);
+            if (i % 4 === 0) { const b = E.bajo[Math.floor(i / 8) % 4]; tono('triangle', N(E.raiz - 12 + b), N(E.raiz - 12 + b), paso * 3.5, 0.2, t0, busMusica); }
+            if (i % 4 === 0) tono('sine', 140, 40, 0.12, 0.25, t0, busMusica);
+            if (i % 4 === 2) ruido(0.05, 0.07, 6000, t0, busMusica);
+            i++; siguiente += paso;
+          }
+        }, 60);
+      },
+      parar() { clearInterval(timer); timer = null; }
+    };
+  }
+
+  KD.Audio = {
+    iniciar,
+    get ctx() { return ctx; },
+    sfx(nombre, propio) {
+      if (KD.Audio.mudo) return;
+      if (!iniciar()) return;
+      if (ctx.state === 'suspended') ctx.resume();
+      if (propio && propios.has(propio)) {
+        const s = ctx.createBufferSource(); s.buffer = propios.get(propio); s.connect(busSfx); s.start();
+        return;
+      }
+      if (nombre && SFX[nombre]) { try { SFX[nombre](); } catch (e) { /* sin sonido */ } }
+    },
+    async cargarPropio(dataURL) {
+      if (!dataURL || propios.has(dataURL) || !iniciar()) return;
+      try {
+        const bin = atob(dataURL.split(',')[1]);
+        const buf = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+        propios.set(dataURL, await ctx.decodeAudioData(buf.buffer));
+      } catch (e) { /* formato no soportado */ }
+    },
+    musica(estilo, semilla) {
+      if (musica) { musica.parar(); musica = null; }
+      if (!estilo || estilo === 'ninguna' || KD.Audio.mudo) return;
+      musica = crearMusica(estilo, semilla);
+      if (musica) musica.iniciar();
+    },
+    pararMusica() { if (musica) { musica.parar(); musica = null; } },
+    volumen(musicaVol, sfxVol) {
+      if (!iniciar()) return;
+      if (musicaVol != null) busMusica.gain.value = KD.clamp(musicaVol, 0, 1) * 0.5;
+      if (sfxVol != null) busSfx.gain.value = KD.clamp(sfxVol, 0, 1);
+    },
+    pausar() { if (ctx && ctx.state === 'running') ctx.suspend(); },
+    reanudar() { if (ctx && ctx.state === 'suspended') ctx.resume(); },
+    mudo: false
+  };
+})();
+
+;
+/* Kingdrax Engine · modelo de datos del proyecto (lo comparten el editor y el juego exportado) */
+(function () {
+  'use strict';
+  const KD = (window.KD = window.KD || {});
+  KD.VERSION_MODELO = 1;
+
+  /* ---------- los 24 géneros ---------- */
+  KD.GENEROS_TODOS = [
+    { id: 'corredor', nombre: 'Corredor', base: 'Bigotes', listo: true },
+    { id: 'plataformas', nombre: 'Plataformas', base: 'Pip', listo: true },
+    { id: 'metroidvania', nombre: 'Metroidvania', base: 'Umbral' },
+    { id: 'roguelike', nombre: 'Roguelike', base: 'Cripta' },
+    { id: 'bucle', nombre: 'Bucle de tiempo', base: 'Elyndra' },
+    { id: 'rpg', nombre: 'RPG por turnos', base: 'Ascua' },
+    { id: 'aventura', nombre: 'Aventura colección', base: 'Astraven', listo: true, iso: true },
+    { id: 'sandbox', nombre: 'Sandbox', base: 'Aetherion' },
+    { id: 'ciudad', nombre: 'Ciudad y aventura', base: 'Xibalbá' },
+    { id: 'oleadas', nombre: 'Sobrevive oleadas', base: 'Esporas', listo: true },
+    { id: 'shooter', nombre: 'Shooter espacial', base: 'Órbita', listo: true },
+    { id: 'torres', nombre: 'Defensa de torres', base: 'Fortín' },
+    { id: 'carreras', nombre: 'Carreras', base: 'Derrape' },
+    { id: 'deportes', nombre: 'Deportes física', base: 'Golfito' },
+    { id: 'bloques', nombre: 'Puzle de bloques', base: 'Encaja', listo: true },
+    { id: 'fusionar', nombre: 'Fusionar', base: 'Blub', listo: true },
+    { id: 'ritmo', nombre: 'Ritmo', base: 'Compás' },
+    { id: 'relax', nombre: 'Relax y pesca', base: 'Anzuelo' },
+    { id: 'cavar', nombre: 'Cavar y vender', base: 'Veta Negra' },
+    { id: 'granja', nombre: 'Granja', base: '' },
+    { id: 'peleas', nombre: 'Peleas 1 vs 1', base: '' },
+    { id: 'golpes', nombre: 'Golpes en grupo', base: '' },
+    { id: 'sigilo', nombre: 'Sigilo', base: '' },
+    { id: 'novela', nombre: 'Novela visual', base: '' }
+  ];
+  KD.genero = (id) => KD.GENEROS_TODOS.find((g) => g.id === id);
+
+  /* ---------- personajes ya hechos ---------- */
+  const partes = (p) => ({
+    cabeza: { frente: { base: p + '.cabeza.frente' }, espalda: { base: p + '.cabeza.espalda' }, lado: { base: p + '.cabeza.lado' } },
+    torso: { frente: { base: p + '.torso.frente' }, espalda: { base: p + '.torso.espalda' }, lado: { base: p + '.torso.lado' } },
+    brazo: { frente: { base: p + '.brazo' } },
+    pierna: { frente: { base: p + '.pierna' } },
+    arma: { frente: { base: p + '.arma' } }
+  });
+  KD.PRESETS_PERSONAJE = {
+    caballero: { nombre: 'Caballero', modo: 'partes', partes: partes('caballero') },
+    maga: { nombre: 'Maga', modo: 'partes', partes: partes('maga') },
+    gato: { nombre: 'Gato', modo: 'sprite', sprite: { frente: { base: 'gato.frente' }, espalda: { base: 'gato.espalda' }, lado: { base: 'gato.lado' } } },
+    nave: { nombre: 'Nave', modo: 'sprite', sprite: { frente: { base: 'nave.frente' }, espalda: { base: 'nave.frente' }, lado: { base: 'nave.frente' } } },
+    slime: { nombre: 'Slime', modo: 'sprite', sprite: { frente: { base: 'slime' }, espalda: { base: 'slime' }, lado: { base: 'slime' } } }
+  };
+  KD.PARTES_NOMBRE = { cabeza: 'Cabeza', torso: 'Torso', brazo: 'Brazos', pierna: 'Piernas', arma: 'Arma' };
+  KD.ANIMS_NOMBRE = { quieto: 'Quieto', caminar: 'Caminar', correr: 'Correr', saltar: 'Saltar', atacar: 'Atacar', dano: 'Recibir daño', morir: 'Morir' };
+
+  KD.personajeDesde = function (preset, actual) {
+    const P = KD.PRESETS_PERSONAJE[preset] || KD.PRESETS_PERSONAJE.caballero;
+    const base = {
+      preset, modo: P.modo, forma: 'normal', tinte: '',
+      anims: { quieto: true, caminar: true, correr: true, saltar: true, atacar: true, dano: true, morir: true },
+      partes: KD.clone(P.partes || partes('caballero')),
+      sprite: KD.clone(P.sprite || { frente: { base: 'gato.frente' }, espalda: { base: 'gato.espalda' }, lado: { base: 'gato.lado' } }),
+      stats: { vida: 3, velocidad: 1, salto: 1, mana: 20 }
+    };
+    if (actual) { base.stats = Object.assign(base.stats, actual.stats || {}); base.anims = Object.assign(base.anims, actual.anims || {}); }
+    return base;
+  };
+
+  /* ---------- ataques ---------- */
+  KD.ATAQUE_TIPOS = {
+    cuerpo: { nombre: 'Cuerpo a cuerpo', subs: { corte: 'Corte', estocada: 'Estocada', golpe: 'Golpe', combo: 'Combo', embestida: 'Embestida' } },
+    distancia: { nombre: 'Distancia', subs: { bala: 'Bala', flecha: 'Flecha', bumeran: 'Bumerán', bomba: 'Bomba', cuchillo: 'Cuchillo' } },
+    magico: { nombre: 'Mágico', subs: { fuego: 'Fuego', hielo: 'Hielo', rayo: 'Rayo', veneno: 'Veneno', luz: 'Luz', oscuridad: 'Oscuridad', curacion: 'Curación', escudo: 'Escudo' } },
+    area: { nombre: 'De área', subs: { explosion: 'Explosión', onda: 'Onda', meteoros: 'Lluvia de meteoros', circulo: 'Círculo', cono: 'Cono' } },
+    movimiento: { nombre: 'Movimiento', subs: { dash: 'Dash', doble: 'Doble salto', gancho: 'Gancho', tele: 'Teletransporte' } },
+    especial: { nombre: 'Especial', subs: { definitivo: 'Definitivo con barra', invocacion: 'Invocación' } }
+  };
+  KD.ATAQUE_FORMAS = { proyectil: 'Proyectil', arco: 'Arco', circulo: 'Círculo', linea: 'Línea' };
+  KD.ATAQUE_EFECTOS = { dano: 'Daño', quemar: 'Quemar', congelar: 'Congelar', empujar: 'Empujar', veneno: 'Envenenar', curar: 'Curar' };
+  KD.ATAQUE_BOTONES = { atacar: 'Botón Atacar', magia: 'Botón Magia', especial: 'Botón Especial', esquivar: 'Botón Esquivar', auto: 'Automático' };
+  KD.COLOR_SUB = { fuego: '#F0883E', hielo: '#9EE6FF', rayo: '#F8CD47', veneno: '#7BE05A', luz: '#FFF4C2', oscuridad: '#7547D1', curacion: '#47D181', escudo: '#61CFEF', bala: '#F8CD47', flecha: '#CFC6EA', bumeran: '#F0883E', bomba: '#8A84A0', cuchillo: '#CFC6EA', explosion: '#F0883E', onda: '#61CFEF', meteoros: '#E0453A', circulo: '#8B47D1', cono: '#F8CD47', definitivo: '#FF518A', invocacion: '#A8F0C6' };
+
+  KD.nuevoAtaque = function (o = {}) {
+    const tipo = o.tipo || 'cuerpo';
+    const sub = o.sub || Object.keys(KD.ATAQUE_TIPOS[tipo].subs)[0];
+    const forma = o.forma || (tipo === 'cuerpo' ? 'arco' : tipo === 'area' || tipo === 'especial' ? 'circulo' : tipo === 'movimiento' ? 'linea' : 'proyectil');
+    const efecto = o.efecto || ({ fuego: 'quemar', hielo: 'congelar', veneno: 'veneno', curacion: 'curar', onda: 'empujar' }[sub] || 'dano');
+    return Object.assign({
+      id: KD.uid(), nombre: KD.ATAQUE_TIPOS[tipo].subs[sub], tipo, sub, forma, efecto,
+      dano: tipo === 'area' || tipo === 'especial' ? 3 : tipo === 'movimiento' ? 1 : 2,
+      alcance: tipo === 'cuerpo' ? 2 : 6, recarga: tipo === 'especial' ? 8 : tipo === 'area' ? 3 : 0.5,
+      mana: tipo === 'magico' ? 4 : tipo === 'area' ? 6 : 0, boton: 'atacar', velocidad: 1, color: KD.COLOR_SUB[sub] || ''
+    }, o);
+  };
+
+  /* ---------- enemigos ---------- */
+  KD.ENEMIGO_TIPOS = { caminante: 'Caminante', volador: 'Volador', saltarin: 'Saltarín', tirador: 'Tirador', embestidor: 'Embestidor', torreta: 'Torreta', jefe: 'Jefe' };
+  KD.ENEMIGO_ARTE = { caminante: 'slime', volador: 'murcielago', saltarin: 'slime', tirador: 'ojo', embestidor: 'slime', torreta: 'ojo', jefe: 'ojo' };
+  KD.ENEMIGO_TINTE = { saltarin: '#61CFEF', embestidor: '#E0453A', torreta: '#8B47D1', jefe: '' };
+  KD.nuevoEnemigo = function (o = {}) {
+    const tipo = o.tipo || 'caminante';
+    return Object.assign({
+      id: KD.uid(), nombre: KD.ENEMIGO_TIPOS[tipo], tipo, vida: tipo === 'jefe' ? 30 : 2, velocidad: 1, dano: 1,
+      ataque: tipo === 'tirador' || tipo === 'torreta' || tipo === 'jefe' ? 'bala' : '', botin: 'moneda', botinCant: 1,
+      arte: { base: KD.ENEMIGO_ARTE[tipo] }, tinte: KD.ENEMIGO_TINTE[tipo] || '', tam: tipo === 'jefe' ? 3 : 1, activo: true
+    }, o);
+  };
+
+  /* ---------- piezas visuales ---------- */
+  const btn = (nombre, texto, fondo) => ({ nombre, cat: 'boton', texto, forma: 'cuadrado', radio: 4, estirarX: 1, estirarY: 1, colores: { fondo, borde: '#0C0918', texto: KD.textoSobre(fondo) }, estados: { presionado: KD.oscurece(fondo, 0.25), bloqueado: '#4A4560', seleccionado: '#FFFFFF' }, anim: { entra: 'rebota', toque: 'hunde', reposo: 'quieto' }, sonido: { toque: 'confirmar' }, ajustes: { tam: 1, opacidad: 1, vibrar: true } });
+  KD.PIEZAS_BASE = {
+    pantTitulo: { nombre: 'Pantalla de título', cat: 'pantalla', colores: { fondo: '', texto: '#F8CD47', sombra: '#0C0918' }, anim: { entra: 'cortina' } },
+    pantPausa: { nombre: 'Pausa', cat: 'pantalla', colores: { fondo: '#0C0918', texto: '#FFFFFF' } },
+    pantFin: { nombre: 'Game Over', cat: 'pantalla', colores: { fondo: '#1A0A14', texto: '#FF518A' } },
+    pantVictoria: { nombre: 'Victoria', cat: 'pantalla', colores: { fondo: '#0A1A14', texto: '#F8CD47' } },
+    btnJugar: btn('Botón Jugar', 'jugar', '#F8CD47'),
+    btnPausa: Object.assign(btn('Botón Pausa', '', '#2B2150'), { forma: 'cuadrado', sonido: { toque: 'clic' } }),
+    btnReanudar: btn('Botón Reanudar', 'reanudar', '#47D181'),
+    btnReiniciar: btn('Botón Reiniciar', 'reiniciar', '#61CFEF'),
+    btnMenu: btn('Botón Volver al menú', 'menu', '#A99BC9'),
+    btnReintentar: btn('Botón Reintentar', 'reintentar', '#F8CD47'),
+    btnSiguiente: btn('Botón Siguiente', 'siguiente', '#47D181'),
+    hudVida: { nombre: 'Vida', cat: 'hud', formaHud: 'corazones', arte: { base: 'corazon' }, arteVacio: { base: 'corazonVacio' }, colores: { lleno: '#FF518A', vacio: '#4A3A6A', borde: '#0C0918' }, lugar: { x: 0.03, y: 0.02 }, ajustes: { tam: 1, opacidad: 1 } },
+    hudPuntos: { nombre: 'Puntos', cat: 'hud', colores: { texto: '#FFFFFF' }, lugar: { x: 0.5, y: 0.02 }, ajustes: { tam: 1, opacidad: 1 } },
+    hudMonedas: { nombre: 'Monedas', cat: 'hud', arte: { base: 'moneda' }, colores: { texto: '#F8CD47' }, lugar: { x: 0.03, y: 0.07 }, ajustes: { tam: 1, opacidad: 1 } },
+    hudMana: { nombre: 'Maná', cat: 'hud', formaHud: 'barra', colores: { lleno: '#61CFEF', vacio: '#1D1736', borde: '#0C0918' }, lugar: { x: 0.03, y: 0.12 }, ajustes: { tam: 1, opacidad: 1 } },
+    hudTiempo: { nombre: 'Reloj', cat: 'hud', colores: { texto: '#FFFFFF' }, lugar: { x: 0.5, y: 0.06 }, ajustes: { tam: 1, opacidad: 1 } },
+    hudNivel: { nombre: 'Nivel y XP', cat: 'hud', formaHud: 'barra', colores: { lleno: '#2EC4B6', vacio: '#1D1736', borde: '#0C0918', texto: '#FFFFFF' }, lugar: { x: 0, y: 0 }, ajustes: { tam: 1, opacidad: 1 } },
+    hudJefe: { nombre: 'Barra del jefe', cat: 'hud', formaHud: 'barra', colores: { lleno: '#E0453A', vacio: '#1D1736', borde: '#0C0918', texto: '#FFFFFF' }, lugar: { x: 0.5, y: 0.92 }, ajustes: { tam: 1, opacidad: 1 } },
+    ctrlJoystick: { nombre: 'Joystick', cat: 'control', forma: 'redondo', colores: { fondo: '#FFFFFF', borde: '#FFFFFF' }, lugar: { x: 0.22, y: 0.84 }, ajustes: { tam: 1, opacidad: 0.35 } },
+    ctrlIzq: { nombre: 'Flecha izquierda', cat: 'control', forma: 'redondo', icono: '<', colores: { fondo: '#FFFFFF', borde: '#FFFFFF', texto: '#0C0918' }, lugar: { x: 0.12, y: 0.87 }, ajustes: { tam: 1, opacidad: 0.4 } },
+    ctrlDer: { nombre: 'Flecha derecha', cat: 'control', forma: 'redondo', icono: '>', colores: { fondo: '#FFFFFF', borde: '#FFFFFF', texto: '#0C0918' }, lugar: { x: 0.32, y: 0.87 }, ajustes: { tam: 1, opacidad: 0.4 } },
+    ctrlSaltar: { nombre: 'Botón Saltar', cat: 'control', forma: 'redondo', icono: 'A', colores: { fondo: '#47D181', borde: '#FFFFFF', texto: '#0C0918' }, lugar: { x: 0.86, y: 0.85 }, ajustes: { tam: 1, opacidad: 0.55 } },
+    ctrlAtacar: { nombre: 'Botón Atacar', cat: 'control', forma: 'redondo', icono: 'B', colores: { fondo: '#E0453A', borde: '#FFFFFF', texto: '#FFFFFF' }, lugar: { x: 0.68, y: 0.88 }, ajustes: { tam: 1, opacidad: 0.55 } },
+    ctrlMagia: { nombre: 'Botón Magia', cat: 'control', forma: 'redondo', icono: 'M', colores: { fondo: '#8B47D1', borde: '#FFFFFF', texto: '#FFFFFF' }, lugar: { x: 0.86, y: 0.75 }, ajustes: { tam: 1, opacidad: 0.55 } },
+    ctrlEspecial: { nombre: 'Botón Especial', cat: 'control', forma: 'estrella', icono: '*', colores: { fondo: '#F8CD47', borde: '#FFFFFF', texto: '#0C0918' }, lugar: { x: 0.68, y: 0.77 }, ajustes: { tam: 1, opacidad: 0.6 } },
+    ctrlEsquivar: { nombre: 'Botón Esquivar', cat: 'control', forma: 'redondo', icono: '>', colores: { fondo: '#61CFEF', borde: '#FFFFFF', texto: '#0C0918' }, lugar: { x: 0.52, y: 0.9 }, ajustes: { tam: 0.8, opacidad: 0.5 } },
+    moneda: { nombre: 'Moneda', cat: 'mundo', arte: { base: 'moneda' }, sonido: { toque: 'moneda' }, ajustes: { tam: 1, valor: 1 } },
+    coleccionable: { nombre: 'Coleccionable', cat: 'mundo', arte: { base: 'pescado' }, sonido: { toque: 'moneda' }, ajustes: { tam: 1, valor: 5 } },
+    gema: { nombre: 'Gema', cat: 'mundo', arte: { base: 'gema' }, sonido: { toque: 'powerup' }, ajustes: { tam: 1, valor: 1 } },
+    obstaculo: { nombre: 'Obstáculo', cat: 'mundo', arte: { base: 'caja' }, ajustes: { tam: 1 } },
+    pinchos: { nombre: 'Pinchos', cat: 'mundo', arte: { base: 'pinchos' }, ajustes: { tam: 1 } },
+    meta: { nombre: 'Meta', cat: 'mundo', arte: { base: 'bandera' }, ajustes: { tam: 1 } },
+    cofre: { nombre: 'Cofre', cat: 'mundo', arte: { base: 'cofre' }, sonido: { toque: 'powerup' }, ajustes: { tam: 1 } },
+    arbol: { nombre: 'Árbol', cat: 'mundo', arte: { base: 'arbol' }, ajustes: { tam: 1 } },
+    roca: { nombre: 'Roca', cat: 'mundo', arte: { base: 'roca' }, ajustes: { tam: 1 } },
+    pocion: { nombre: 'Poción de vida', cat: 'mundo', arte: { base: 'pocion' }, sonido: { toque: 'curar' }, ajustes: { tam: 1 } },
+    estrella: { nombre: 'Estrella', cat: 'mundo', arte: { base: 'estrella' }, sonido: { toque: 'powerup' }, ajustes: { tam: 1 } },
+    suelo: { nombre: 'Suelo', cat: 'mundo', colores: { fondo: '#4A2F6B', borde: '#E6A860' }, ajustes: { tam: 1 } }
+  };
+  KD.CATS_PIEZA = { pantalla: 'Pantallas', boton: 'Botones', hud: 'HUD', control: 'Controles', mundo: 'Mundo' };
+
+  KD.TEXTOS_BASE = {
+    es: { tocar: 'TOCA PARA EMPEZAR', pausa: 'PAUSA', fin: 'GAME OVER', victoria: '¡GANASTE!', jugar: 'JUGAR', reanudar: 'SEGUIR', reiniciar: 'REINICIAR', menu: 'MENU', reintentar: 'REINTENTAR', siguiente: 'SIGUIENTE', record: 'RECORD', puntos: 'PUNTOS', nivel: 'NIVEL', elige: 'ELIGE UNA MEJORA', listo: '¡LISTO!' },
+    en: { tocar: 'TAP TO START', pausa: 'PAUSED', fin: 'GAME OVER', victoria: 'YOU WIN!', jugar: 'PLAY', reanudar: 'RESUME', reiniciar: 'RESTART', menu: 'MENU', reintentar: 'RETRY', siguiente: 'NEXT', record: 'BEST', puntos: 'SCORE', nivel: 'LEVEL', elige: 'CHOOSE AN UPGRADE', listo: 'READY!' },
+    pt: { tocar: 'TOQUE PARA COMEÇAR', pausa: 'PAUSA', fin: 'FIM DE JOGO', victoria: 'VOCÊ VENCEU!', jugar: 'JOGAR', reanudar: 'CONTINUAR', reiniciar: 'REINICIAR', menu: 'MENU', reintentar: 'TENTAR DE NOVO', siguiente: 'PRÓXIMO', record: 'RECORDE', puntos: 'PONTOS', nivel: 'NÍVEL', elige: 'ESCOLHA UMA MELHORIA', listo: 'PRONTO!' }
+  };
+
+  /* ---------- valores por género ---------- */
+  const MUNDOS = {
+    corredor: { cielo: '#231A47', cielo2: '#140F2C', tema: 'techos', acento: '#E6A860', noche: true, clima: 'nada' },
+    plataformas: { cielo: '#5CABF3', cielo2: '#A8DCFF', tema: 'colinas', acento: '#47D181', noche: false, clima: 'nada' },
+    shooter: { cielo: '#0C0918', cielo2: '#1B1438', tema: 'espacio', acento: '#61CFEF', noche: true, clima: 'nada' },
+    oleadas: { cielo: '#2E5E3A', cielo2: '#244A2E', tema: 'pasto', acento: '#47D181', noche: false, clima: 'nada' },
+    aventura: { cielo: '#3A7BE0', cielo2: '#2A5BB0', tema: 'isla', acento: '#47D181', noche: false, clima: 'nada' },
+    bloques: { cielo: '#1B1438', cielo2: '#0C0918', tema: 'tablero', acento: '#F8CD47', noche: true, clima: 'nada' },
+    fusionar: { cielo: '#FFE3EC', cielo2: '#FFC2D6', tema: 'frasco', acento: '#FF518A', noche: false, clima: 'nada' }
+  };
+  const PERSONAJE_GENERO = { corredor: 'gato', plataformas: 'caballero', shooter: 'nave', oleadas: 'maga', aventura: 'caballero', bloques: 'slime', fusionar: 'slime' };
+  const MUSICA_GENERO = { corredor: 'arcade', plataformas: 'aventura', shooter: 'espacio', oleadas: 'batalla', aventura: 'aventura', bloques: 'relax', fusionar: 'relax' };
+  const ATAQUES_GENERO = {
+    corredor: () => [KD.nuevoAtaque({ nombre: 'Zarpazo', tipo: 'cuerpo', sub: 'corte', boton: 'atacar' })],
+    plataformas: () => [KD.nuevoAtaque({ nombre: 'Espadazo', tipo: 'cuerpo', sub: 'corte', boton: 'atacar' }), KD.nuevoAtaque({ nombre: 'Bola de fuego', tipo: 'magico', sub: 'fuego', boton: 'magia' })],
+    shooter: () => [KD.nuevoAtaque({ nombre: 'Láser', tipo: 'distancia', sub: 'bala', boton: 'auto', recarga: 0.22, dano: 1 }), KD.nuevoAtaque({ nombre: 'Bomba', tipo: 'area', sub: 'explosion', boton: 'especial', recarga: 6, dano: 6, mana: 0 })],
+    oleadas: () => [KD.nuevoAtaque({ nombre: 'Rayo de hielo', tipo: 'magico', sub: 'hielo', boton: 'auto', recarga: 0.9, mana: 0 }), KD.nuevoAtaque({ nombre: 'Onda', tipo: 'area', sub: 'onda', boton: 'auto', recarga: 3.5, mana: 0 })],
+    aventura: () => [KD.nuevoAtaque({ nombre: 'Espadazo', tipo: 'cuerpo', sub: 'corte', boton: 'atacar' }), KD.nuevoAtaque({ nombre: 'Fuego', tipo: 'magico', sub: 'fuego', boton: 'magia' }), KD.nuevoAtaque({ nombre: 'Dash', tipo: 'movimiento', sub: 'dash', boton: 'esquivar', recarga: 1 })],
+    bloques: () => [], fusionar: () => []
+  };
+  const ENEMIGOS_GENERO = {
+    corredor: () => [KD.nuevoEnemigo({ nombre: 'Murciélago', tipo: 'volador' })],
+    plataformas: () => [KD.nuevoEnemigo({ nombre: 'Slime', tipo: 'caminante' }), KD.nuevoEnemigo({ nombre: 'Murciélago', tipo: 'volador' })],
+    shooter: () => [KD.nuevoEnemigo({ nombre: 'Nave roja', tipo: 'volador', arte: { base: 'naveEnemiga' } }), KD.nuevoEnemigo({ nombre: 'Nave tiradora', tipo: 'tirador', arte: { base: 'naveEnemiga' }, tinte: '#3A7BE0', vida: 3 }), KD.nuevoEnemigo({ nombre: 'Nodriza', tipo: 'jefe', arte: { base: 'naveEnemiga' }, vida: 60 })],
+    oleadas: () => [KD.nuevoEnemigo({ nombre: 'Slime', tipo: 'caminante', vida: 3 }), KD.nuevoEnemigo({ nombre: 'Murciélago', tipo: 'volador', vida: 2 }), KD.nuevoEnemigo({ nombre: 'Embestidor', tipo: 'embestidor', vida: 6 })],
+    aventura: () => [KD.nuevoEnemigo({ nombre: 'Slime', tipo: 'caminante', vida: 3 }), KD.nuevoEnemigo({ nombre: 'Ojo', tipo: 'tirador', vida: 4 })],
+    bloques: () => [], fusionar: () => []
+  };
+  KD.controlesGenero = {
+    corredor: ['ctrlAtacar'], plataformas: ['ctrlIzq', 'ctrlDer', 'ctrlSaltar', 'ctrlAtacar', 'ctrlMagia', 'ctrlEspecial', 'ctrlEsquivar'],
+    shooter: ['ctrlEspecial'], oleadas: ['ctrlJoystick'], aventura: ['ctrlJoystick', 'ctrlAtacar', 'ctrlMagia', 'ctrlEsquivar'], bloques: [], fusionar: []
+  };
+  KD.hudGenero = {
+    corredor: ['hudVida', 'hudPuntos', 'hudMonedas'], plataformas: ['hudVida', 'hudPuntos', 'hudMonedas', 'hudMana', 'hudJefe'],
+    shooter: ['hudVida', 'hudPuntos', 'hudJefe'], oleadas: ['hudVida', 'hudTiempo', 'hudNivel', 'hudPuntos'],
+    aventura: ['hudVida', 'hudMonedas', 'hudMana', 'hudPuntos'], bloques: ['hudPuntos'], fusionar: ['hudPuntos']
+  };
+  KD.mundoGenero = {
+    corredor: ['moneda', 'coleccionable', 'obstaculo', 'suelo'], plataformas: ['moneda', 'pinchos', 'meta', 'suelo', 'pocion', 'estrella'],
+    shooter: ['estrella', 'pocion'], oleadas: ['gema', 'pocion', 'arbol', 'roca'], aventura: ['gema', 'cofre', 'arbol', 'roca', 'moneda', 'pocion', 'suelo'],
+    bloques: [], fusionar: []
+  };
+
+  KD.nuevoProyecto = function (genero, nombre) {
+    const G = (KD.Generos && KD.Generos[genero]) || {};
+    const ajustes = {};
+    (G.ajustes || []).forEach((a) => { ajustes[a.id] = a.def; });
+    const piezas = {};
+    for (const k in KD.PIEZAS_BASE) piezas[k] = KD.clone(KD.PIEZAS_BASE[k]);
+    const p = {
+      v: KD.VERSION_MODELO, id: KD.uid(), nombre: nombre || 'Mi juego', genero, estilo: 'pixel',
+      creado: Date.now(), editado: Date.now(),
+      textos: { titulo: nombre || 'Mi juego', subtitulo: 'Hecho con Kingdrax Engine', idioma: 'es', propios: {} },
+      personaje: KD.personajeDesde(PERSONAJE_GENERO[genero] || 'caballero'),
+      ataques: (ATAQUES_GENERO[genero] || (() => []))(),
+      enemigos: (ENEMIGOS_GENERO[genero] || (() => []))(),
+      piezas, ajustes,
+      mundo: Object.assign({}, MUNDOS[genero] || MUNDOS.plataformas),
+      efectos: { temblor: true, congelar: true, flash: true, particulas: 1, numeros: true, transicion: 'cortina' },
+      sonido: { musica: MUSICA_GENERO[genero] || 'aventura', semilla: KD.rint(1, 9999), volMusica: 0.6, volSfx: 0.9, sfx: { salto: 'salto', moneda: 'moneda', golpe: 'golpe', dano: 'dano', muerte: 'muerte', victoria: 'victoria', disparo: 'disparo' }, propios: {} },
+      niveles: [], marca: true
+    };
+    if (G.alCrear) G.alCrear(p);
+    return p;
+  };
+
+  /* Completa datos que falten (proyectos viejos o editados a mano) */
+  KD.normalizar = function (p) {
+    if (KD.Generos && !KD.Generos[p.genero]) p.genero = KD.Generos.plataformas ? 'plataformas' : Object.keys(KD.Generos)[0];
+    const base = KD.nuevoProyecto(p.genero || 'plataformas', p.nombre);
+    const mezclar = (dst, src) => {
+      for (const k in src) {
+        if (dst[k] === undefined || dst[k] === null) dst[k] = KD.clone(src[k]);
+        else if (typeof src[k] === 'object' && !Array.isArray(src[k]) && typeof dst[k] === 'object' && !Array.isArray(dst[k])) mezclar(dst[k], src[k]);
+      }
+      return dst;
+    };
+    ['textos', 'personaje', 'piezas', 'ajustes', 'mundo', 'efectos', 'sonido'].forEach((k) => { p[k] = mezclar(p[k] || {}, base[k]); });
+    if (!Array.isArray(p.ataques)) p.ataques = base.ataques;
+    if (!Array.isArray(p.enemigos)) p.enemigos = base.enemigos;
+    if (!Array.isArray(p.niveles) || (base.niveles.length && !p.niveles.length)) p.niveles = base.niveles;
+    p.ataques = p.ataques.map((a) => Object.assign(KD.nuevoAtaque({ tipo: a.tipo in KD.ATAQUE_TIPOS ? a.tipo : 'cuerpo', sub: a.sub }), a));
+    p.enemigos = p.enemigos.map((e) => Object.assign(KD.nuevoEnemigo({ tipo: e.tipo in KD.ENEMIGO_TIPOS ? e.tipo : 'caminante' }), e));
+    const G = (KD.Generos && KD.Generos[p.genero]) || {};
+    for (const a of G.ajustes || []) {
+      const v = p.ajustes[a.id];
+      if (a.tipo === 'si') p.ajustes[a.id] = typeof v === 'boolean' ? v : !!a.def;
+      else p.ajustes[a.id] = Number.isFinite(+v) ? KD.clamp(+v, a.min, a.max) : a.def;
+    }
+    if (!Array.isArray(p.niveles)) p.niveles = [];
+    p.niveles = p.niveles.filter((n) => n && Array.isArray(n.filas) && n.filas.length).slice(0, 50);
+    if (p.estilo !== 'dibujo') p.estilo = 'pixel';
+    if (p.marca === undefined) p.marca = true;
+    return p;
+  };
+
+  KD.texto = function (p, clave) {
+    const t = p.textos || {};
+    if (t.propios && t.propios[clave]) return t.propios[clave];
+    const idioma = KD.TEXTOS_BASE[t.idioma] ? t.idioma : 'es';
+    return KD.TEXTOS_BASE[idioma][clave] || KD.TEXTOS_BASE.es[clave] || clave;
+  };
+
+  /* Todas las imágenes (dataURL) del proyecto, para precargarlas */
+  KD.srcsProyecto = function (p) {
+    const out = [];
+    const ver = (o) => {
+      if (!o || typeof o !== 'object') return;
+      if (typeof o.src === 'string' && o.src.startsWith('data:image')) out.push(o.src);
+      for (const k in o) if (o[k] && typeof o[k] === 'object') ver(o[k]);
+    };
+    ver(p.piezas); ver(p.personaje); ver(p.enemigos); ver(p.mundo);
+    return out;
+  };
+})();
+
+;
+/* Kingdrax Engine · núcleo del juego: bucle, pantallas, HUD, controles, combate, efectos */
+(function () {
+  'use strict';
+  const KD = (window.KD = window.KD || {});
+  KD.Generos = KD.Generos || {};
+
+  const ESCALAS_FORMA = {
+    normal: { cabeza: 1, torso: 1, pierna: 1, brazo: 1 },
+    chibi: { cabeza: 1.35, torso: 0.9, pierna: 0.7, brazo: 0.8 },
+    alto: { cabeza: 0.9, torso: 1.15, pierna: 1.45, brazo: 1.2 }
+  };
+
+  class Juego {
+    constructor(canvas, proyecto, op = {}) {
+      this.canvas = canvas;
+      this.op = op;
+      this.p = KD.normalizar(proyecto);
+      this.G = KD.Generos[this.p.genero] || KD.Generos.plataformas;
+      this.Z = this.p.estilo === 'dibujo' ? 2 : 1;
+      this.buf = document.createElement('canvas');
+      this.ctx = this.buf.getContext('2d');
+      this.vista = this.op.vistaPrevia ? (this.op.pantallaVista || 'juego') : null;
+      this.estado = this.op.vistaPrevia ? (this.vista === 'juego' ? 'jugando' : this.vista) : (this.op.exportado && this.p.marca ? 'marca' : 'titulo');
+      this.t = 0; this.tEstado = 0; this.ultimo = 0; this.corriendo = false;
+      this.input = { izq: false, der: false, arriba: false, abajo: false, salto: false, saltoSost: false, atacar: false, magia: false, especial: false, esquivar: false, joy: { x: 0, y: 0, activo: false, id: null, cx: 0, cy: 0 }, tap: null };
+      this.punteros = new Map();
+      this.botones = []; this.hits = [];
+      this.efectoTemblor = 0; this.fuerzaTemblor = 0; this.pausaGolpe = 0; this.flashT = 0; this.transicion = null;
+      this.record = 0;
+      try { this.record = +localStorage.getItem('kdx-rec-' + this.p.id) || 0; } catch (e) { /* sin guardado */ }
+      this.nivelIdx = +this.p.nivelPrueba || 0;
+      this.ajustarTamano();
+      this.enlazar();
+      KD.Audio.volumen(this.p.sonido.volMusica, this.p.sonido.volSfx);
+      for (const k in this.p.sonido.propios || {}) KD.Audio.cargarPropio(this.p.sonido.propios[k]);
+      this.reiniciarPartida(true);
+    }
+
+    /* ---------------- ciclo de vida ---------------- */
+    iniciar() {
+      if (this.corriendo) return;
+      this.corriendo = true;
+      this.ultimo = performance.now();
+      const paso = () => {
+        if (!this.corriendo) return;
+        const ahora = performance.now();
+        let dt = (ahora - this.ultimo) / 1000;
+        this.ultimo = ahora;
+        if (!(dt > 0)) dt = 0; if (dt > 1 / 20) dt = 1 / 20;
+        try { this.actualizar(dt); this.dibujar(); } catch (e) { console.error(e); if (this.op.alError) this.op.alError(e); }
+        this.raf = requestAnimationFrame(paso);
+      };
+      this.raf = requestAnimationFrame(paso);
+      if (!this.op.vistaPrevia && this.estado === 'titulo') this.musicaTitulo();
+    }
+    detener() {
+      this.corriendo = false;
+      cancelAnimationFrame(this.raf);
+      this.desenlazar();
+      if (!this.op.vistaPrevia) KD.Audio.pararMusica();
+    }
+    ajustarTamano() {
+      const r = this.canvas.getBoundingClientRect();
+      const cw = Math.max(1, r.width || this.canvas.clientWidth || 360), ch = Math.max(1, r.height || this.canvas.clientHeight || 640);
+      this.W = 180;
+      this.H = Math.round(KD.clamp(180 * ch / cw, 240, 420));
+      this.buf.width = this.W * this.Z; this.buf.height = this.H * this.Z;
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      // El lienzo visible es un múltiplo exacto del juego (máx. 3x): nítido y mucho más ligero en celulares
+      const k = Math.max(this.Z, KD.clamp(Math.floor(cw * dpr / this.W), 1, 3));
+      this.canvas.width = this.W * k; this.canvas.height = this.H * k;
+      this.escX = cw / this.W; this.escY = ch / this.H;
+      if (this.G.alRedimensionar && this.mundoListo) this.G.alRedimensionar(this);
+    }
+
+    /* ---------------- partida ---------------- */
+    reiniciarPartida(primera) {
+      const pj = this.p.personaje;
+      this.puntos = 0; this.monedas = 0; this.combo = 0;
+      this.vidaMax = KD.clamp(Math.round(pj.stats.vida || 3), 1, 20); this.vida = this.vidaMax;
+      this.manaMax = KD.clamp(Math.round(pj.stats.mana || 20), 0, 99); this.mana = this.manaMax;
+      this.enemigos = []; this.proyectiles = []; this.items = []; this.particulas = []; this.flotantes = []; this.efectos = []; this.aliados = [];
+      this.recargas = {}; this.jefe = null; this.tiempo = 0; this.nivelIdx = this.nivelIdx || 0;
+      this.cam = { x: 0, y: 0 };
+      this.jugador = { x: 0, y: 0, vx: 0, vy: 0, w: 10, h: 14, dir: 'der', vistaDir: 'lado', espejo: false, anim: 'quieto', enSuelo: false, inv: 0, atacandoT: 0, danoT: 0, escudoT: 0, dashT: 0, congelado: 0, quemado: 0, muerto: false };
+      this.G.crear(this);
+      this.mundoListo = true;
+      if (!primera) this.cambiarEstado('jugando');
+    }
+
+    cambiarEstado(nuevo) {
+      const anterior = this.estado;
+      if (anterior === nuevo) return;
+      const tr = this.p.efectos.transicion || 'cortina';
+      if (!this.op.vistaPrevia && tr !== 'ninguna' && ['titulo', 'jugando', 'fin', 'victoria'].includes(nuevo) && anterior !== 'pausa' && nuevo !== 'pausa') this.transicion = { tipo: tr, t: 0 };
+      this.estado = nuevo; this.tEstado = 0;
+      if (nuevo === 'jugando' && anterior !== 'pausa' && anterior !== 'mejora') this.musicaJuego();
+      if (nuevo === 'titulo') this.musicaTitulo();
+      if (nuevo === 'pausa') KD.Audio.pararMusica();
+      if (nuevo === 'jugando' && anterior === 'pausa') this.musicaJuego();
+      if (nuevo === 'fin' || nuevo === 'victoria') KD.Audio.pararMusica();
+    }
+    musicaTitulo() { if (this.op.vistaPrevia) return; KD.Audio.musica(this.p.sonido.musica === 'ninguna' ? 'ninguna' : 'relax', this.p.sonido.semilla + 3); }
+    musicaJuego() { if (this.op.vistaPrevia) return; KD.Audio.musica(this.p.sonido.musica, this.p.sonido.semilla); }
+
+    pausar() { if (this.estado === 'jugando') { this.cambiarEstado('pausa'); this.sfxPieza('btnPausa'); } }
+    reanudar() { if (this.estado === 'pausa') this.cambiarEstado('jugando'); }
+
+    ganar() {
+      if (this.estado !== 'jugando') return;
+      this.guardarRecord();
+      this.sfx('victoria');
+      this.cambiarEstado('victoria');
+    }
+    perder() {
+      if (this.estado !== 'jugando') return;
+      this.guardarRecord();
+      this.sfx('muerte');
+      this.cambiarEstado('fin');
+    }
+    guardarRecord() {
+      if (this.puntos > this.record) {
+        this.record = this.puntos; this.nuevoRecord = true;
+        try { localStorage.setItem('kdx-rec-' + this.p.id, String(this.record)); } catch (e) { /* nada */ }
+      } else this.nuevoRecord = false;
+    }
+
+    /* ---------------- sonido y efectos ---------------- */
+    sfx(evento) {
+      const s = this.p.sonido;
+      const propio = s.propios && s.propios[evento];
+      const nombre = (s.sfx && s.sfx[evento]) || evento;
+      if (nombre === 'ninguno' && !propio) return;
+      KD.Audio.sfx(nombre, propio);
+    }
+    sfxPieza(id) {
+      const pz = this.p.piezas[id];
+      if (!pz || !pz.sonido) return;
+      const propio = this.p.sonido.propios && this.p.sonido.propios['pieza:' + id];
+      if (pz.sonido.toque === 'ninguno' && !propio) return;
+      KD.Audio.sfx(pz.sonido.toque, propio);
+    }
+    vibrar(ms) { if (this.op.vistaPrevia) return; try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* nada */ } }
+    temblor(f = 2, d = 0.2) { if (!this.p.efectos.temblor) return; this.fuerzaTemblor = Math.max(this.fuerzaTemblor, f); this.efectoTemblor = Math.max(this.efectoTemblor, d); }
+    congelar(s = 0.05) { if (this.p.efectos.congelar) this.pausaGolpe = Math.max(this.pausaGolpe, s); }
+    chispas(x, y, color, n = 8, vel = 60, vida = 0.5, grav = 0) {
+      n = Math.round(n * (this.p.efectos.particulas == null ? 1 : this.p.efectos.particulas));
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2, v = vel * (0.4 + Math.random() * 0.8);
+        this.particulas.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vida: vida * (0.6 + Math.random() * 0.6), max: vida, color, tam: Math.random() < 0.3 ? 2 : 1, grav });
+      }
+    }
+    numero(x, y, txt, color = '#FFFFFF') { if (this.p.efectos.numeros) this.flotantes.push({ x, y, txt: String(txt), color, vida: 0.8 }); }
+    hit(id, x, y, w, h) { if (this.op.vistaPrevia) this.hits.push({ id, x, y, w, h }); }
+    hitMundo(id, x, y, w, h) { this.hit(id, x - this.cam.x, y - this.cam.y, w, h); }
+
+    ganarPuntos(n, x, y) { this.puntos += n; if (x != null) this.numero(x, y, '+' + n, '#F8CD47'); }
+    ganarMoneda(n = 1) { this.monedas += n; this.puntos += n * 10; this.sfxPieza('moneda'); }
+    curar(n = 1) { const antes = this.vida; this.vida = Math.min(this.vidaMax, this.vida + n); if (this.vida > antes) { this.sfx('curar'); this.chispas(this.jugador.x, this.jugador.y - 8, '#47D181', 10, 30, 0.6); } }
+
+    danarJugador(n = 1, desdeX) {
+      const j = this.jugador;
+      if (j.inv > 0 || j.escudoT > 0 || j.muerto || this.estado !== 'jugando') return false;
+      this.vida -= n;
+      j.inv = 1.1; j.danoT = 0.3;
+      if (desdeX != null && this.G.empujeJugador) this.G.empujeJugador(this, desdeX);
+      this.sfx('dano'); this.temblor(3, 0.25); this.congelar(0.08); this.vibrar(60);
+      if (this.p.efectos.flash) this.flashT = 0.35;
+      this.chispas(j.x, j.y - j.h / 2, '#FF518A', 10, 70, 0.5);
+      if (this.vida <= 0) { this.vida = 0; j.muerto = true; j.anim = 'morir'; this.tMuerte = 0.9; }
+      return true;
+    }
+
+    /* ---------------- combate ---------------- */
+    ataquesDe(boton) { return this.p.ataques.filter((a) => a.boton === boton); }
+    puedeUsar(a) { return (this.recargas[a.id] || 0) <= 0 && this.mana >= (a.mana || 0); }
+    /* origen: {x, y, dx, dy}  (dx,dy = dirección unitaria) */
+    usarAtaque(a, o, deJugador = true) {
+      if (deJugador) {
+        if (!this.puedeUsar(a)) return false;
+        this.recargas[a.id] = Math.max(0.08, +a.recarga || 0.3);
+        this.mana -= a.mana || 0;
+      }
+      const color = a.color || KD.COLOR_SUB[a.sub] || '#FFFFFF';
+      const alcance = KD.clamp(+a.alcance || 3, 1, 12) * 8;
+      const dano = +a.dano || 1;
+      const base = { dano, efecto: a.efecto, color, deJugador, sub: a.sub, tipo: a.tipo };
+      const sonido = { fuego: 'fuego', hielo: 'hielo', rayo: 'rayo', veneno: 'veneno', curacion: 'curar', escudo: 'escudo', explosion: 'explosion', bala: 'disparo', flecha: 'disparo', dash: 'dash' }[a.sub];
+      if (deJugador) { this.jugador.atacandoT = 0.22; }
+      if (a.sub === 'curacion') { this.curar(Math.max(1, Math.round(dano / 2))); return true; }
+      if (a.sub === 'escudo') { this.jugador.escudoT = 2 + dano * 0.3; this.sfx('escudo'); return true; }
+      if (a.tipo === 'movimiento') {
+        if (this.G.movimiento) this.G.movimiento(this, a, o);
+        this.sfx(sonido || 'dash');
+        return true;
+      }
+      if (a.tipo === 'cuerpo') {
+        const r = alcance * (a.sub === 'estocada' ? 1.3 : 1);
+        this.efectos.push({ tipo: 'tajo', x: o.x, y: o.y, dx: o.dx, dy: o.dy, r, color: color || '#FFFFFF', vida: 0.18, max: 0.18 });
+        this.golpearZona(o.x + o.dx * r * 0.5, o.y + o.dy * r * 0.5, r * 0.75, base, deJugador, o);
+        this.sfx(sonido || 'golpe');
+        if (a.sub === 'embestida' && this.G.movimiento) this.G.movimiento(this, a, o);
+        return true;
+      }
+      if (a.tipo === 'area' || a.tipo === 'especial') {
+        let cx = o.x, cy = o.y;
+        const r = a.tipo === 'especial' && a.sub === 'definitivo' ? 400 : alcance * 1.2;
+        if (a.sub === 'cono') { cx += o.dx * alcance * 0.6; cy += o.dy * alcance * 0.6; }
+        if (a.sub === 'meteoros') {
+          for (let i = 0; i < 6; i++) setTimeoutJuego(this, i * 0.12, () => {
+            const mx = o.x + KD.rand(-alcance, alcance), my = o.y + KD.rand(-alcance, alcance);
+            this.efectos.push({ tipo: 'onda', x: mx, y: my, r: 14, color, vida: 0.3, max: 0.3 });
+            this.golpearZona(mx, my, 14, base, deJugador, o);
+            this.chispas(mx, my, color, 8, 60, 0.4);
+          });
+          this.sfx('explosion');
+          return true;
+        }
+        if (a.sub === 'invocacion') { this.aliados.push({ t: 0, vida: 8, dano, color: color || '#A8F0C6' }); this.sfx('magia'); return true; }
+        this.efectos.push({ tipo: 'onda', x: cx, y: cy, r: Math.min(r, 140), color, vida: 0.35, max: 0.35 });
+        this.golpearZona(cx, cy, r, base, deJugador, o);
+        if (a.tipo === 'especial') { this.temblor(4, 0.4); this.flashBlanco = 0.2; }
+        this.sfx(sonido || 'explosion');
+        return true;
+      }
+      // proyectiles (distancia y mágico)
+      const vel = (a.tipo === 'magico' ? 120 : 170) * (+a.velocidad || 1);
+      const n = a.sub === 'combo' ? 3 : 1;
+      for (let i = 0; i < n; i++) {
+        const ang = Math.atan2(o.dy, o.dx) + (n > 1 ? (i - 1) * 0.15 : 0);
+        this.proyectiles.push(Object.assign({}, base, {
+          x: o.x, y: o.y, vx: Math.cos(ang) * vel, vy: Math.sin(ang) * vel, r: a.tipo === 'magico' ? 3 : 2,
+          vida: alcance / vel + 0.15, perfora: a.sub === 'rayo' || a.sub === 'luz', bumeran: a.sub === 'bumeran', ox: o.x, oy: o.y,
+          bomba: a.sub === 'bomba', grav: a.sub === 'bomba' && this.G.gravedadProyectil ? 300 : 0, golpeados: new Set()
+        }));
+      }
+      this.sfx(sonido || (a.tipo === 'magico' ? 'magia' : 'disparo'));
+      return true;
+    }
+    golpearZona(x, y, r, base, deJugador, o) {
+      if (deJugador) {
+        for (const e of this.enemigos) if (!e.muerto && KD.dist(x, y, e.x, e.y - e.h / 2) < r + Math.max(e.w, e.h) / 2) this.danarEnemigo(e, base, o);
+        if (this.G.golpeEnZona) this.G.golpeEnZona(this, x, y, r, base);
+      } else {
+        const j = this.jugador;
+        if (KD.dist(x, y, j.x, j.y - j.h / 2) < r + 5) this.danarJugador(base.dano > 0 ? 1 : 0, x);
+      }
+    }
+    danarEnemigo(e, b, o) {
+      if (e.muerto || e.inv > 0) return;
+      const d = b.dano || 1;
+      e.vida -= d; e.inv = 0.12; e.flashT = 0.12;
+      this.numero(e.x, e.y - e.h - 2, d, b.color || '#FFFFFF');
+      this.chispas(e.x, e.y - e.h / 2, b.color || '#FFFFFF', 6, 50, 0.35);
+      this.congelar(0.035); this.sfx('golpe');
+      if (b.efecto === 'quemar') e.quemado = 3;
+      if (b.efecto === 'veneno') e.envenenado = 5;
+      if (b.efecto === 'congelar') e.congelado = 2.2;
+      const emp = b.efecto === 'empujar' ? 90 : 40;
+      if (o && e.tipo !== 'torreta' && e.tipo !== 'jefe') { e.empX = (o.dx || 0) * emp; e.empY = (o.dy || 0) * emp; }
+      if (e.vida <= 0) this.matarEnemigo(e);
+    }
+    matarEnemigo(e) {
+      if (e.muerto) return;
+      e.muerto = true;
+      this.chispas(e.x, e.y - e.h / 2, e.color || '#FFFFFF', 16, 80, 0.6);
+      this.temblor(e.esJefe ? 6 : 1.5, e.esJefe ? 0.6 : 0.12);
+      this.ganarPuntos(Math.round(10 * (e.vidaMax || 1)), e.x, e.y - e.h);
+      this.sfx('explosion');
+      if (e.esJefe) this.jefe = null;
+      if (this.G.alMatar) this.G.alMatar(this, e);
+    }
+    actualizarCombate(dt) {
+      for (const id in this.recargas) this.recargas[id] -= dt;
+      if (this.manaMax > 0 && this.mana < this.manaMax) this.mana = Math.min(this.manaMax, this.mana + dt * 2.5);
+      for (const pr of this.proyectiles) {
+        pr.vida -= dt;
+        if (pr.grav) pr.vy += pr.grav * dt;
+        if (pr.bumeran && pr.vida < 0.4) { const a = Math.atan2(this.jugador.y - 8 - pr.y, this.jugador.x - pr.x); const v = Math.hypot(pr.vx, pr.vy); pr.vx = Math.cos(a) * v; pr.vy = Math.sin(a) * v; }
+        pr.x += pr.vx * dt; pr.y += pr.vy * dt;
+        if (Math.random() < 0.5) this.particulas.push({ x: pr.x, y: pr.y, vx: 0, vy: 0, vida: 0.2, max: 0.2, color: pr.color, tam: 1, grav: 0 });
+        if (this.G.proyectilChoca && this.G.proyectilChoca(this, pr)) { pr.vida = 0; if (pr.bomba) this.explotar(pr); continue; }
+        if (pr.deJugador) {
+          for (const e of this.enemigos) {
+            if (e.muerto || pr.golpeados.has(e)) continue;
+            if (Math.abs(pr.x - e.x) < e.w / 2 + pr.r && Math.abs(pr.y - (e.y - e.h / 2)) < e.h / 2 + pr.r) {
+              if (pr.bomba) { this.explotar(pr); pr.vida = 0; break; }
+              this.danarEnemigo(e, pr, { dx: Math.sign(pr.vx), dy: Math.sign(pr.vy) * 0.3 });
+              pr.golpeados.add(e);
+              if (!pr.perfora) { pr.vida = 0; break; }
+            }
+          }
+        } else {
+          const j = this.jugador;
+          if (Math.abs(pr.x - j.x) < j.w / 2 + pr.r && Math.abs(pr.y - (j.y - j.h / 2)) < j.h / 2 + pr.r) { if (this.danarJugador(1, pr.x)) pr.vida = 0; }
+        }
+        if (pr.vida <= 0 && pr.bomba) this.explotar(pr);
+      }
+      this.proyectiles = this.proyectiles.filter((p) => p.vida > 0);
+      for (const e of this.enemigos) {
+        if (e.inv > 0) e.inv -= dt;
+        if (e.flashT > 0) e.flashT -= dt;
+        if (e.quemado > 0) { e.quemado -= dt; e.tq = (e.tq || 0) + dt; if (e.tq > 1) { e.tq = 0; this.danarEnemigo(e, { dano: 1, color: '#F0883E' }); } }
+        if (e.envenenado > 0) { e.envenenado -= dt; e.tv = (e.tv || 0) + dt; if (e.tv > 1.5) { e.tv = 0; this.danarEnemigo(e, { dano: 1, color: '#7BE05A' }); } }
+        if (e.congelado > 0) e.congelado -= dt;
+      }
+      for (const al of this.aliados) {
+        al.t += dt; al.vida -= dt;
+        const j = this.jugador;
+        al.x = j.x + Math.cos(al.t * 4) * 20; al.y = j.y - 8 + Math.sin(al.t * 4) * 20;
+        for (const e of this.enemigos) if (!e.muerto && KD.dist(al.x, al.y, e.x, e.y - e.h / 2) < 8 + e.w / 2) this.danarEnemigo(e, { dano: al.dano, color: al.color });
+      }
+      this.aliados = this.aliados.filter((a) => a.vida > 0);
+    }
+    explotar(pr) {
+      this.efectos.push({ tipo: 'onda', x: pr.x, y: pr.y, r: 26, color: '#F0883E', vida: 0.35, max: 0.35 });
+      this.golpearZona(pr.x, pr.y, 26, Object.assign({}, pr, { dano: (pr.dano || 1) * 2 }), pr.deJugador, { dx: 0, dy: 0 });
+      this.chispas(pr.x, pr.y, '#F0883E', 18, 90, 0.5);
+      this.temblor(3, 0.2); this.sfx('explosion');
+    }
+
+    /* Movimiento genérico de enemigos (cenital/isométrico) */
+    iaCenital(e, dt, chocaFn) {
+      const j = this.jugador;
+      const lento = e.congelado > 0 ? 0.4 : 1;
+      const v = (e.tipo === 'volador' ? 34 : e.tipo === 'embestidor' ? 24 : 20) * (e.velocidad || 1) * lento;
+      const dx = j.x - e.x, dy = (j.y - 4) - (e.y - 4), d = Math.hypot(dx, dy) || 1;
+      e.t = (e.t || 0) + dt;
+      let mx = 0, my = 0;
+      switch (e.tipo) {
+        case 'tirador':
+          if (d < 50) { mx = -dx / d; my = -dy / d; } else if (d > 80) { mx = dx / d; my = dy / d; }
+          e.tDisparo = (e.tDisparo || 1.5) - dt;
+          if (e.tDisparo <= 0 && d < 130) { e.tDisparo = 2.2 / (e.velocidad || 1); this.disparoEnemigo(e, dx / d, dy / d); }
+          break;
+        case 'torreta':
+          e.tDisparo = (e.tDisparo || 1.2) - dt;
+          if (e.tDisparo <= 0 && d < 140) { e.tDisparo = 1.8; this.disparoEnemigo(e, dx / d, dy / d); }
+          break;
+        case 'embestidor':
+          if (!e.carga) { e.espera = (e.espera || 1.2) - dt; mx = dx / d * 0.3; my = dy / d * 0.3; if (e.espera <= 0 && d < 110) { e.carga = 0.5; e.cx = dx / d; e.cy = dy / d; } }
+          else { e.carga -= dt; mx = e.cx * 4; my = e.cy * 4; if (e.carga <= 0) { e.carga = 0; e.espera = 1.5; } }
+          break;
+        case 'saltarin':
+          e.salto = (e.salto || 0) - dt;
+          if (e.salto <= 0) { e.salto = 0.9; e.hx = dx / d; e.hy = dy / d; }
+          if (e.salto > 0.5) { mx = e.hx * 2.2; my = e.hy * 2.2; }
+          break;
+        case 'volador': mx = dx / d + Math.sin(e.t * 4) * 0.4; my = dy / d + Math.cos(e.t * 3) * 0.4; break;
+        default: mx = dx / d; my = dy / d;
+      }
+      this.talvezDisparar(e, dt, dx / d, dy / d);
+      let nx = e.x + (mx * v + (e.empX || 0)) * dt, ny = e.y + (my * v + (e.empY || 0)) * dt;
+      e.empX = (e.empX || 0) * 0.85; e.empY = (e.empY || 0) * 0.85;
+      if (!chocaFn || e.tipo === 'volador' || !chocaFn(nx, e.y)) e.x = nx;
+      if (!chocaFn || e.tipo === 'volador' || !chocaFn(e.x, ny)) e.y = ny;
+      e.espejo = dx < 0;
+      if (Math.abs(dx) > Math.abs(dy)) e.vistaDir = 'lado'; else e.vistaDir = dy > 0 ? 'frente' : 'espalda';
+      if (!j.muerto && Math.abs(j.x - e.x) < (j.w + e.w) / 2 - 2 && Math.abs((j.y - j.h / 2) - (e.y - e.h / 2)) < (j.h + e.h) / 2 - 2) this.danarJugador(e.dano || 1, e.x);
+    }
+    talvezDisparar(e, dt, dx, dy, rango = 130) {
+      if (!e.def || !e.def.dispara || e.tipo === 'tirador' || e.tipo === 'torreta') return;
+      e.tDisp2 = (e.tDisp2 == null ? 1 + Math.random() * 1.5 : e.tDisp2) - dt;
+      if (e.tDisp2 <= 0) { e.tDisp2 = 2.4 / (e.velocidad || 1); const j = this.jugador; if (KD.dist(e.x, e.y, j.x, j.y) < rango) this.disparoEnemigo(e, dx, dy); }
+    }
+    disparoEnemigo(e, dx, dy) {
+      const vel = 70 * (e.velocidad || 1);
+      const el = e.def && e.def.elemento;
+      this.proyectiles.push({ x: e.x, y: e.y - e.h / 2, vx: dx * vel, vy: dy * vel, r: el ? 3 : 2, vida: 3, dano: 1, color: (el && KD.COLOR_SUB[el]) || '#FF518A', tipo: el ? 'magico' : '', deJugador: false, golpeados: new Set() });
+    }
+    crearEnemigo(def, x, y) {
+      const arteBase = def.arte && def.arte.base;
+      const lienzo = KD.Arte.de(def.arte, KD.ENEMIGO_ARTE[def.tipo] || 'slime');
+      const esc = KD.clamp(+def.tam || 1, 0.5, 4);
+      const w = lienzo ? KD.aw(lienzo) * esc : 10, h = lienzo ? KD.ah(lienzo) * esc : 10;
+      const e = { def, tipo: def.tipo, nombre: def.nombre, x, y, w: Math.max(6, w * 0.85), h: Math.max(6, h * 0.9), vida: +def.vida || 1, vidaMax: +def.vida || 1, dano: +def.dano || 1, velocidad: +def.velocidad || 1, esc, lienzo, tinte: def.tinte, clave: (arteBase || 'img') + def.id, vx: 0, vy: 0, dirX: -1, t: Math.random() * 5, color: def.tinte || '#A8F0C6', esJefe: def.tipo === 'jefe' };
+      if (e.esJefe) this.jefe = e;
+      this.enemigos.push(e);
+      return e;
+    }
+    soltarBotin(e) {
+      const d = e.def || {};
+      const tipo = d.botin || 'moneda';
+      if (tipo === 'nada') return;
+      const n = KD.clamp(d.botinCant || 1, 1, 10);
+      for (let i = 0; i < n; i++) this.items.push({ tipo, x: e.x + KD.rand(-4, 4), y: e.y - 2, vx: KD.rand(-30, 30), vy: -KD.rand(40, 80), t: 0, suelo: false });
+    }
+
+    /* ---------------- personaje ---------------- */
+    dibujarPersonaje(ctx, x, y, o = {}) {
+      const pj = this.p.personaje;
+      const vista = o.vista || 'lado', t = o.t != null ? o.t : this.t;
+      let anim = o.anim || 'quieto';
+      if (!pj.anims[anim]) anim = anim === 'correr' && pj.anims.caminar ? 'caminar' : 'quieto';
+      const flash = o.flash, esc = o.esc || 1;
+      ctx.save();
+      ctx.translate(Math.round(x), Math.round(y));
+      if (o.alfa != null) ctx.globalAlpha *= o.alfa;
+      if (anim === 'morir') ctx.rotate(Math.min(1, (o.tMorir || 1)) * Math.PI / 2 * (o.espejo ? -1 : 1));
+      if (esc !== 1) ctx.scale(esc, esc);
+      const tinte = pj.tinte;
+      const lz = (arte, porDef, clave) => {
+        let c = KD.Arte.de(arte, porDef);
+        if (c && tinte) c = KD.Arte.teñido(c, tinte, clave);
+        if (c && flash) c = KD.Arte.blanco(c);
+        return c;
+      };
+      if (pj.modo === 'sprite') {
+        const sp = pj.sprite || {};
+        const c = lz(sp[vista] || sp.frente || sp.lado, 'gato.lado', 'sp' + vista);
+        if (!c) { ctx.restore(); return; }
+        let ex = 1, ey = 1, dy = 0, dx = 0;
+        if (anim === 'caminar' || anim === 'correr') { const f = anim === 'correr' ? 16 : 10; dy = -Math.abs(Math.sin(t * f)) * 1.5; ey = 1 + Math.sin(t * f * 2) * 0.04; }
+        else if (anim === 'saltar') { ey = 1.12; ex = 0.9; }
+        else if (anim === 'atacar') { ex = 1.15; dx = 2; }
+        else if (anim === 'quieto') { ey = 1 - (Math.sin(t * 3) > 0.5 ? 0.04 : 0); }
+        ctx.scale(o.espejo ? -1 : 1, 1);
+        ctx.drawImage(c, -KD.aw(c) * ex / 2 + dx, -KD.ah(c) * ey + dy, KD.aw(c) * ex, KD.ah(c) * ey);
+        ctx.restore();
+        return;
+      }
+      const P = pj.partes || {};
+      const S = ESCALAS_FORMA[pj.forma] || ESCALAS_FORMA.normal;
+      const parte = (n, v) => { const pp = P[n] || {}; return lz(pp[v] || pp.frente || pp.lado, null, n + v); };
+      const cab = parte('cabeza', vista), tor = parte('torso', vista), bra = parte('brazo', vista), pie = parte('pierna', vista), arm = parte('arma', vista);
+      const Lh = pie ? KD.ah(pie) * S.pierna : 4, Th = tor ? KD.ah(tor) * S.torso : 6, Hh = cab ? KD.ah(cab) * S.cabeza : 7;
+      const Tw = tor ? KD.aw(tor) * S.torso : 8;
+      let ph = 0, bob = 0, piernaA = 0, piernaB = 0, brazoA = 0, brazoB = 0, resp = 0;
+      if (anim === 'caminar' || anim === 'correr') {
+        const f = anim === 'correr' ? 15 : 9; ph = t * f;
+        piernaA = Math.sin(ph); piernaB = -Math.sin(ph); brazoA = -Math.sin(ph); brazoB = Math.sin(ph);
+        bob = -Math.round(Math.abs(Math.sin(ph)));
+      } else if (anim === 'quieto') resp = Math.sin(t * 3) > 0.55 ? -1 : 0;
+      const salto = anim === 'saltar', ataca = anim === 'atacar';
+      const yTorso = -Lh - Th + bob, yCab = yTorso - Hh + 1 + resp;
+      const dib = (c, x0, y0, sx, sy, rot, ox, oy) => {
+        if (!c) return;
+        const w = KD.aw(c) * sx, h = KD.ah(c) * sy;
+        if (rot) { ctx.save(); ctx.translate(x0 + ox, y0 + oy); ctx.rotate(rot); ctx.drawImage(c, -ox, -oy, w, h); ctx.restore(); }
+        else ctx.drawImage(c, Math.round(x0), Math.round(y0), w, h);
+      };
+      const bw = bra ? KD.aw(bra) * S.brazo : 2, bh = bra ? KD.ah(bra) * S.brazo : 5;
+      const pw = pie ? KD.aw(pie) * S.pierna : 3;
+      if (vista === 'lado') {
+        ctx.scale(o.espejo ? -1 : 1, 1);
+        const sx = salto ? 0 : 1;
+        // brazo de atrás, pierna de atrás
+        ctx.globalAlpha *= 0.75;
+        dib(bra, -bw / 2 + brazoB * 2 * sx, yTorso + 1 + (salto ? -2 : 0), S.brazo, S.brazo);
+        dib(pie, -pw / 2 + piernaB * 2 * sx, -Lh + (salto ? -1 : 0), S.pierna, S.pierna);
+        ctx.globalAlpha /= 0.75;
+        dib(pie, -pw / 2 + piernaA * 2 * sx, -Lh + (salto ? -1 : 0), S.pierna, S.pierna);
+        dib(tor, -Tw / 2, yTorso, S.torso, S.torso);
+        dib(cab, -(cab ? KD.aw(cab) * S.cabeza : 8) / 2, yCab, S.cabeza, S.cabeza);
+        const manoX = ataca ? 3 : brazoA * 2 * sx, manoY = yTorso + 1 + (salto ? -2 : 0) + (ataca ? -1 : 0);
+        if (arm) {
+          const hx = ataca ? manoX + bh * 0.95 : manoX + 1, hy = ataca ? manoY + bh * 0.2 : manoY + bh;
+          dib(arm, hx - KD.aw(arm) / 2, hy - KD.ah(arm) + 2, 1, 1, ataca ? Math.PI / 2 : 0.35, KD.aw(arm) / 2, KD.ah(arm) - 2);
+        }
+        dib(bra, -bw / 2 + manoX, manoY, S.brazo, S.brazo, ataca ? -Math.PI / 2.2 : 0, bw / 2, 0);
+      } else {
+        const atras = vista === 'espalda';
+        if (atras && arm) dib(arm, Tw / 2 + bw - KD.aw(arm) / 2, yTorso + bh - KD.ah(arm) + 3 + (ataca ? -4 : 0), 1, 1);
+        dib(pie, -pw - 0.5, -Lh - Math.max(0, piernaA) * 1.5 + (salto ? -1 : 0), S.pierna, S.pierna);
+        dib(pie, 0.5, -Lh - Math.max(0, piernaB) * 1.5 + (salto ? -1 : 0), S.pierna, S.pierna);
+        dib(tor, -Tw / 2, yTorso, S.torso, S.torso);
+        dib(bra, -Tw / 2 - bw, yTorso + 1 + brazoA + (salto ? -2 : 0), S.brazo, S.brazo);
+        dib(bra, Tw / 2, yTorso + 1 + brazoB + (salto ? -2 : 0) + (ataca ? -3 : 0), S.brazo, S.brazo);
+        dib(cab, -(cab ? KD.aw(cab) * S.cabeza : 8) / 2, yCab, S.cabeza, S.cabeza);
+        if (!atras && arm) dib(arm, Tw / 2 + bw / 2 - KD.aw(arm) / 2, yTorso + bh - KD.ah(arm) + 3 + brazoB + (ataca ? -5 : 0), 1, 1);
+      }
+      ctx.restore();
+    }
+    dibujarJugador(ctx, x, y) {
+      const j = this.jugador;
+      const parpadea = j.inv > 0 && !j.muerto && Math.floor(this.t * 16) % 2 === 0;
+      if (parpadea) return;
+      this.dibujarPersonaje(ctx, x, y, { vista: j.vistaDir, espejo: j.espejo, anim: j.atacandoT > 0 && !j.muerto ? 'atacar' : j.anim, flash: j.danoT > 0, tMorir: j.muerto ? 1 - Math.max(0, this.tMuerte || 0) / 0.9 : 0, esc: j.esc || 1 });
+      if (j.escudoT > 0) { ctx.save(); ctx.globalAlpha = 0.35 + Math.sin(this.t * 10) * 0.1; ctx.strokeStyle = '#61CFEF'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y - j.h / 2, Math.max(j.w, j.h) * 0.8, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
+      this.hitMundo('personaje', x - j.w / 2 - 2, y - j.h - 4, j.w + 4, j.h + 6);
+    }
+    dibujarEnemigo(ctx, e) {
+      if (e.muerto) return;
+      let c = e.lienzo;
+      if (c && e.tinte) c = KD.Arte.teñido(c, e.tinte, e.clave);
+      if (c && e.congelado > 0) c = KD.Arte.teñido(c, '#9EE6FF', e.clave + 'h');
+      if (c && e.flashT > 0) c = KD.Arte.blanco(c);
+      const aleteo = e.tipo === 'volador' ? 1 + Math.sin(this.t * 14 + e.t) * 0.15 : 1;
+      const rebote = e.tipo === 'caminante' || e.tipo === 'saltarin' ? 1 + Math.sin(this.t * 8 + e.t) * 0.06 : 1;
+      KD.dibujarSprite(ctx, c, e.x, e.y, { esc: e.esc, espejo: e.espejo, escY: aleteo * rebote, escX: 2 - rebote });
+      if (e.quemado > 0 && Math.random() < 0.3) this.particulas.push({ x: e.x + KD.rand(-3, 3), y: e.y - e.h, vx: 0, vy: -20, vida: 0.3, max: 0.3, color: '#F0883E', tam: 1, grav: 0 });
+      this.hitMundo('enemigo:' + e.def.id, e.x - e.w / 2, e.y - e.h, e.w, e.h);
+    }
+    dibujarItem(ctx, it, piezaId, porDef) {
+      const pz = this.p.piezas[piezaId] || {};
+      const c = KD.Arte.de(pz.arte, porDef);
+      const flota = Math.round(Math.sin(this.t * 4 + (it.x || 0) * 0.1) * 1.5);
+      KD.dibujarSprite(ctx, c, it.x, it.y + flota, { esc: (pz.ajustes && pz.ajustes.tam) || 1 });
+      if (c) this.hitMundo(piezaId, it.x - KD.aw(c) / 2, it.y - KD.ah(c) + flota, KD.aw(c), KD.ah(c));
+    }
+
+    /* ---------------- fondos ---------------- */
+    dibujarFondo(ctx, parX = 0, parY = 0) {
+      const m = this.p.mundo, W = this.W, H = this.H;
+      const fondoImg = this.p.piezas.pantTitulo && m.fondoArte && m.fondoArte.src ? KD.Arte.desdeSrc(m.fondoArte.src) : null;
+      const claveCielo = m.cielo + m.cielo2 + W + 'x' + H;
+      if (this._cieloClave !== claveCielo) {
+        const c = KD.lienzo(W, H), x = c.getContext('2d'), bandas = 6;
+        for (let i = 0; i < bandas; i++) { x.fillStyle = KD.mezcla(m.cielo, m.cielo2, i / (bandas - 1)); x.fillRect(0, Math.round(H * i / bandas), W, Math.ceil(H / bandas) + 1); }
+        this._cielo = c; this._cieloClave = claveCielo;
+      }
+      ctx.drawImage(this._cielo, 0, 0);
+      if (fondoImg) { const ar = fondoImg.width / fondoImg.height; const fw = Math.max(W, H * ar); const ox = -((parX * 0.2) % fw); ctx.drawImage(fondoImg, ox, 0, fw, fw / ar); if (ox < 0) ctx.drawImage(fondoImg, ox + fw, 0, fw, fw / ar); }
+      else {
+        const r = KD.rng(42);
+        if (m.noche || m.tema === 'espacio') {
+          for (let i = 0; i < 60; i++) {
+            const sx = r() * W, sy = r() * H * (m.tema === 'espacio' ? 1 : 0.6), cap = 1 + Math.floor(r() * 3);
+            const x = ((sx - parX * 0.05 * cap) % W + W) % W, y = m.tema === 'espacio' ? ((sy + parY * 0.1 * cap) % H + H) % H : sy;
+            ctx.fillStyle = r() < 0.2 ? '#F8CD47' : '#FFFFFF'; ctx.globalAlpha = 0.4 + 0.2 * cap * (0.6 + 0.4 * Math.sin(this.t * 2 + i));
+            ctx.fillRect(Math.floor(x), Math.floor(y), cap > 2 ? 2 : 1, cap > 2 ? 2 : 1);
+          }
+          ctx.globalAlpha = 1;
+        }
+        if (m.tema === 'techos') {
+          ctx.fillStyle = '#F3EEFF'; ctx.fillRect(W - 46, 26, 16, 16); ctx.fillStyle = KD.mezcla('#F3EEFF', m.cielo, 0.3); ctx.fillRect(W - 46, 38, 16, 4);
+          this.siluetas(ctx, parX * 0.15, H * 0.55, KD.mezcla(m.cielo2, '#000', 0.35), 18, 40, 22, 7);
+          this.siluetas(ctx, parX * 0.35, H * 0.65, KD.mezcla(m.cielo2, m.acento, 0.12), 26, 50, 28, 11, true);
+        } else if (m.tema === 'colinas') {
+          ctx.fillStyle = '#FFFFFF'; ctx.globalAlpha = m.noche ? 0.18 : 0.8;
+          for (let i = 0; i < 5; i++) { const cx = ((i * 70 - parX * 0.1) % (W + 80) + W + 80) % (W + 80) - 40; ctx.fillRect(cx, 30 + (i % 3) * 18, 28, 6); ctx.fillRect(cx + 6, 26 + (i % 3) * 18, 16, 4); }
+          ctx.globalAlpha = 1;
+          this.colinas(ctx, parX * 0.2, H * 0.62, KD.mezcla(m.acento, m.cielo, 0.55), 60, 18);
+          this.colinas(ctx, parX * 0.4, H * 0.72, KD.mezcla(m.acento, m.cielo, 0.3), 44, 14);
+        } else if (m.tema === 'espacio') {
+          ctx.fillStyle = KD.mezcla(m.acento, m.cielo, 0.5); const py = ((parY * 0.03 + 60) % (H + 80)) - 40;
+          ctx.beginPath(); ctx.arc(W * 0.78, py, 18, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = KD.mezcla(m.acento, m.cielo, 0.7); ctx.fillRect(W * 0.78 - 26, py, 52, 2);
+        } else if (m.tema === 'pasto') {
+          const tam = 16, P = 128, clave = 'pasto' + m.cielo + m.cielo2;
+          if (this._patClave !== clave) {
+            const c = KD.lienzo(P, P), x = c.getContext('2d');
+            for (let gy = 0; gy < P / tam; gy++) for (let gx = 0; gx < P / tam; gx++) {
+              x.fillStyle = ((gx + gy) & 1) ? m.cielo : KD.mezcla(m.cielo, m.cielo2, 0.3); x.fillRect(gx * tam, gy * tam, tam, tam);
+              const h = ((gx * 73856093) ^ (gy * 19349663)) >>> 0;
+              if (h % 5 === 0) { x.fillStyle = KD.aclara(m.cielo, 0.25); x.fillRect(gx * tam + (h % 12), gy * tam + ((h >> 4) % 12), 1, 2); }
+              if (h % 11 === 0) { x.fillStyle = h % 2 ? '#F8CD47' : '#FF518A'; x.fillRect(gx * tam + (h % 10) + 2, gy * tam + ((h >> 3) % 10) + 2, 2, 2); }
+            }
+            this._pat = c; this._patClave = clave;
+          }
+          const ox = -(((parX % P) + P) % P), oy = -(((parY % P) + P) % P);
+          for (let y = Math.round(oy); y < H; y += P) for (let x = Math.round(ox); x < W; x += P) ctx.drawImage(this._pat, x, y);
+        } else if (m.tema === 'isla') {
+          const clave = 'isla' + m.cielo;
+          if (this._patClave !== clave) {
+            const c = KD.lienzo(32, 12), x = c.getContext('2d');
+            x.fillStyle = KD.aclara(m.cielo, 0.12); x.fillRect(2, 2, 6, 1); x.fillRect(18, 8, 6, 1);
+            this._pat = c; this._patClave = clave;
+          }
+          const ox = -(((parX * 0.5 + Math.sin(this.t) * 3) % 32) + 32) % 32, oy = -(((parY * 0.5) % 12) + 12) % 12;
+          for (let y = Math.round(oy); y < H; y += 12) for (let x = Math.round(ox) - 32; x < W; x += 32) ctx.drawImage(this._pat, x, y);
+        } else if (m.tema === 'tablero' || m.tema === 'frasco') {
+          ctx.fillStyle = KD.alfa('#FFFFFF', 0.04);
+          for (let y = 0; y < H; y += 12) for (let x = (y / 12 % 2) * 12; x < W; x += 24) ctx.fillRect(x, y, 12, 12);
+        }
+      }
+    }
+    siluetas(ctx, desp, base, color, minW, maxW, minH, semilla, ventanas) {
+      const r = KD.rng(semilla); const edificios = []; let x = 0;
+      while (x < 600) { const w = minW + r() * (maxW - minW); edificios.push({ x, w, h: minH + r() * minH * 1.5 }); x += w + 2; }
+      const total = x;
+      ctx.fillStyle = color;
+      for (const b of edificios) {
+        const bx = ((b.x - desp) % total + total) % total - 40;
+        ctx.fillRect(Math.round(bx), Math.round(base - b.h), Math.round(b.w), this.H);
+        if (ventanas) { ctx.fillStyle = KD.alfa('#F8CD47', 0.7); for (let wy = base - b.h + 5; wy < base; wy += 8) for (let wx = bx + 3; wx < bx + b.w - 4; wx += 7) if (((wx * 7 + wy * 3) | 0) % 5 === 0) ctx.fillRect(Math.round(wx), Math.round(wy), 2, 3); ctx.fillStyle = color; }
+      }
+    }
+    colinas(ctx, desp, base, color, ancho, alto) {
+      ctx.fillStyle = color;
+      for (let x = 0; x <= this.W; x += 2) { const y = base - Math.abs(Math.sin((x + desp) / ancho)) * alto; ctx.fillRect(x, Math.round(y), 2, this.H - y); }
+    }
+    dibujarClima(ctx) {
+      const m = this.p.mundo;
+      if (m.clima === 'lluvia') { ctx.fillStyle = KD.alfa('#9EC5FF', 0.6); for (let i = 0; i < 50; i++) { const x = (i * 37 + this.t * 40) % this.W, y = (i * 53 + this.t * 220) % this.H; ctx.fillRect(Math.round(x), Math.round(y), 1, 4); } }
+      if (m.clima === 'nieve') { ctx.fillStyle = '#FFFFFF'; for (let i = 0; i < 45; i++) { const x = (i * 41 + Math.sin(this.t + i) * 8) % this.W, y = (i * 29 + this.t * 25) % this.H; ctx.fillRect(Math.round((x + this.W) % this.W), Math.round(y), 1, 1); } }
+      if (m.clima === 'niebla') { ctx.fillStyle = KD.alfa('#FFFFFF', 0.12); ctx.fillRect(0, this.H * 0.4 + Math.sin(this.t * 0.5) * 10, this.W, 40); ctx.fillStyle = KD.alfa('#FFFFFF', 0.08); ctx.fillRect(0, 0, this.W, this.H); }
+      if (m.noche && m.tema !== 'espacio' && m.tema !== 'techos') { ctx.fillStyle = 'rgba(10,6,40,0.35)'; ctx.fillRect(0, 0, this.W, this.H); }
+    }
+
+    /* ---------------- UI en lienzo ---------------- */
+    dibujarBoton(ctx, id, x, y, w, h, etiqueta, accion, o = {}) {
+      const pz = this.p.piezas[id] || KD.PIEZAS_BASE[id] || {};
+      const aj = pz.ajustes || {};
+      const tam = aj.tam || 1;
+      if (etiqueta) w = Math.max(w, KD.Texto.ancho(etiqueta) + 12);
+      w *= tam * (pz.estirarX || 1); h *= tam * (pz.estirarY || 1);
+      const presionado = this.presionado === id;
+      let ex = 1;
+      const anim = pz.anim || {};
+      if (anim.entra === 'rebota' && this.tEstado < 0.4) ex = 0.6 + 0.4 * Math.min(1, this.tEstado / 0.3) + Math.sin(Math.min(1, this.tEstado / 0.4) * Math.PI) * 0.12;
+      if (anim.entra === 'aparece' && this.tEstado < 0.3) ctx.globalAlpha = this.tEstado / 0.3;
+      if (anim.reposo === 'respira') ex *= 1 + Math.sin(this.t * 3) * 0.04;
+      const dy = presionado && anim.toque !== 'nada' ? 1 : 0;
+      const rx = x - (w * ex) / 2, ry = y - (h * ex) / 2 + dy, rw = w * ex, rh = h * ex;
+      ctx.save();
+      ctx.globalAlpha *= aj.opacidad == null ? 1 : aj.opacidad;
+      const col = pz.colores || {};
+      const fondo = o.bloqueado ? (pz.estados && pz.estados.bloqueado) || '#4A4560' : presionado ? (pz.estados && pz.estados.presionado) || KD.oscurece(col.fondo || '#F8CD47', 0.25) : col.fondo || '#F8CD47';
+      const img = pz.arte && pz.arte.src ? KD.Arte.desdeSrc(pz.arte.src) : null;
+      if (img) ctx.drawImage(img, rx, ry, rw, rh);
+      else {
+        if (!presionado) { ctx.fillStyle = KD.oscurece(fondo, 0.45); KD.trazarForma(ctx, pz.forma, rx, ry + 2, rw, rh, pz.radio); ctx.fill(); }
+        ctx.fillStyle = fondo; KD.trazarForma(ctx, pz.forma, rx, ry, rw, rh, pz.radio); ctx.fill();
+        ctx.lineWidth = 1; ctx.strokeStyle = col.borde || '#0C0918'; ctx.stroke();
+        if (o.seleccionado && !presionado && Math.floor(this.t * 2) % 2 === 0) { ctx.strokeStyle = (pz.estados && pz.estados.seleccionado) || '#FFFFFF'; KD.trazarForma(ctx, pz.forma, rx - 2, ry - 2, rw + 4, rh + 4, (pz.radio || 4) + 2); ctx.stroke(); }
+        if (anim.reposo === 'brilla') { ctx.save(); KD.trazarForma(ctx, pz.forma, rx, ry, rw, rh, pz.radio); ctx.clip(); ctx.fillStyle = 'rgba(255,255,255,0.35)'; const bx = ((this.t * 60) % (rw + 40)) - 20; ctx.fillRect(rx + bx, ry, 6, rh); ctx.restore(); }
+      }
+      if (etiqueta) {
+        const t2 = KD.Texto.ancho(etiqueta, 1) + 4 < rw ? 1 : 1;
+        KD.Texto.dibujar(ctx, etiqueta, rx + rw / 2, ry + rh / 2 - 3, { color: col.texto || KD.textoSobre(fondo), alinear: 'centro', tam: t2, sombra: null });
+      }
+      if (o.icono === 'pausa') { ctx.fillStyle = col.texto || '#FFFFFF'; ctx.fillRect(Math.round(rx + rw / 2 - 3), Math.round(ry + rh / 2 - 4), 2, 8); ctx.fillRect(Math.round(rx + rw / 2 + 1), Math.round(ry + rh / 2 - 4), 2, 8); }
+      ctx.restore();
+      if (accion) this.botones.push({ id, x: rx, y: ry - 2, w: rw, h: rh + 4, accion, bloqueado: o.bloqueado });
+      this.hit(id, rx, ry, rw, rh);
+    }
+
+    dibujarHUD(ctx) {
+      const lista = KD.hudGenero[this.p.genero] || ['hudVida', 'hudPuntos'];
+      const pz = (id) => this.p.piezas[id] || KD.PIEZAS_BASE[id];
+      for (const id of lista) {
+        const p = pz(id); if (!p) continue;
+        const aj = p.ajustes || {}, tam = aj.tam || 1, L = p.lugar || { x: 0, y: 0 };
+        const x = Math.round(L.x * this.W), y = Math.round(L.y * this.H) + 2;
+        ctx.save(); ctx.globalAlpha *= aj.opacidad == null ? 1 : aj.opacidad;
+        if (id === 'hudVida') {
+          const forma = p.formaHud || 'corazones';
+          if (forma === 'barra') { this.barra(ctx, x, y, 40 * tam, 5 * tam, this.vida / this.vidaMax, p.colores); this.hit(id, x, y, 40 * tam, 5 * tam); }
+          else if (forma === 'frasco') {
+            const r = 7 * tam; ctx.fillStyle = p.colores.vacio || '#4A3A6A'; ctx.beginPath(); ctx.arc(x + r, y + r, r, 0, Math.PI * 2); ctx.fill();
+            ctx.save(); ctx.beginPath(); ctx.arc(x + r, y + r, r, 0, Math.PI * 2); ctx.clip(); ctx.fillStyle = p.colores.lleno || '#FF518A'; const lleno = (this.vida / this.vidaMax) * r * 2; ctx.fillRect(x, y + r * 2 - lleno, r * 2, lleno); ctx.restore();
+            ctx.strokeStyle = p.colores.borde || '#0C0918'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x + r, y + r, r, 0, Math.PI * 2); ctx.stroke();
+            this.hit(id, x, y, r * 2, r * 2);
+          } else {
+            let lleno = KD.Arte.de(p.arte, 'corazon'), vacio = KD.Arte.de(p.arteVacio, 'corazonVacio');
+            if (forma === 'mascaras') { lleno = this.mascara(p.colores.lleno || '#FFFFFF'); vacio = this.mascara(p.colores.vacio || '#4A3A6A'); }
+            const cw = (lleno ? KD.aw(lleno) : 7) * tam + 1;
+            for (let i = 0; i < this.vidaMax; i++) { const c = i < this.vida ? lleno : vacio; if (c) ctx.drawImage(c, x + (i % 10) * cw, y + Math.floor(i / 10) * (KD.ah(c) * tam + 1), KD.aw(c) * tam, KD.ah(c) * tam); }
+            this.hit(id, x, y, Math.min(10, this.vidaMax) * cw, 8 * tam);
+          }
+        } else if (id === 'hudPuntos') {
+          const txt = String(this.puntos).padStart(5, '0');
+          KD.Texto.dibujar(ctx, txt, x, y, { color: p.colores.texto, alinear: 'centro', tam: tam > 1.4 ? 2 : 1 });
+          this.hit(id, x - 18, y, 36, 8);
+        } else if (id === 'hudMonedas') {
+          const c = KD.Arte.de(p.arte, 'moneda');
+          if (c) ctx.drawImage(c, x, y, KD.aw(c) * tam * 0.8, KD.ah(c) * tam * 0.8);
+          KD.Texto.dibujar(ctx, '*' + this.monedas, x + 9 * tam, y, { color: p.colores.texto });
+          this.hit(id, x, y, 30, 8);
+        } else if (id === 'hudMana' && this.manaMax > 0 && this.p.ataques.some((a) => a.mana > 0)) {
+          if (p.formaHud === 'orbe') { const r = 6 * tam; ctx.fillStyle = p.colores.vacio; ctx.beginPath(); ctx.arc(x + r, y + r, r, 0, Math.PI * 2); ctx.fill(); ctx.save(); ctx.beginPath(); ctx.arc(x + r, y + r, r, 0, Math.PI * 2); ctx.clip(); ctx.fillStyle = p.colores.lleno; const ll = this.mana / this.manaMax * r * 2; ctx.fillRect(x, y + r * 2 - ll, r * 2, ll); ctx.restore(); this.hit(id, x, y, r * 2, r * 2); }
+          else { this.barra(ctx, x, y, 32 * tam, 3 * tam, this.mana / this.manaMax, p.colores); this.hit(id, x, y - 2, 32 * tam, 7); }
+        } else if (id === 'hudTiempo' && this.G.tiempoHUD) {
+          const s = Math.max(0, Math.ceil(this.G.tiempoHUD(this)));
+          KD.Texto.dibujar(ctx, Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'), x, y, { color: p.colores.texto, alinear: 'centro' });
+          this.hit(id, x - 15, y, 30, 8);
+        } else if (id === 'hudNivel' && this.G.xpHUD) {
+          const xp = this.G.xpHUD(this);
+          this.barra(ctx, 0, 0, this.W, 3, xp.frac, p.colores);
+          KD.Texto.dibujar(ctx, KD.sinAcentos(KD.texto(this.p, 'nivel')).charAt(0) + 'V ' + xp.nivel, this.W - 3, 26, { color: p.colores.texto, alinear: 'der' });
+          this.hit(id, 0, 0, this.W, 12);
+        } else if (id === 'hudJefe' && this.jefe && !this.jefe.muerto) {
+          const bw = this.W * 0.7;
+          this.barra(ctx, this.W / 2 - bw / 2, this.H * L.y, bw, 4, this.jefe.vida / this.jefe.vidaMax, p.colores);
+          KD.Texto.dibujar(ctx, this.jefe.nombre, this.W / 2, this.H * L.y - 9, { color: p.colores.texto, alinear: 'centro' });
+          this.hit(id, this.W / 2 - bw / 2, this.H * L.y - 9, bw, 14);
+        }
+        ctx.restore();
+      }
+    }
+    mascara(color) {
+      const k = 'masc' + color;
+      if (this[k]) return this[k];
+      const c = KD.lienzo(7, 8), x = c.getContext('2d');
+      x.fillStyle = color; x.fillRect(1, 0, 5, 1); x.fillRect(0, 1, 7, 5); x.fillRect(1, 6, 5, 1); x.fillRect(2, 7, 3, 1);
+      x.fillStyle = '#0C0918'; x.fillRect(1, 3, 2, 2); x.fillRect(4, 3, 2, 2);
+      this[k] = c; return c;
+    }
+    barra(ctx, x, y, w, h, frac, col = {}) {
+      ctx.fillStyle = col.borde || '#0C0918'; ctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, Math.round(w) + 2, Math.round(h) + 2);
+      ctx.fillStyle = col.vacio || '#1D1736'; ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+      ctx.fillStyle = col.lleno || '#FF518A'; ctx.fillRect(Math.round(x), Math.round(y), Math.round(w * KD.clamp(frac, 0, 1)), Math.round(h));
+    }
+
+    controles() { return (KD.controlesGenero[this.p.genero] || []).filter((id) => {
+      if (id === 'ctrlMagia') return this.ataquesDe('magia').length > 0;
+      if (id === 'ctrlAtacar') return this.ataquesDe('atacar').length > 0;
+      if (id === 'ctrlEspecial') return this.ataquesDe('especial').length > 0;
+      if (id === 'ctrlEsquivar') return this.ataquesDe('esquivar').length > 0;
+      return true;
+    }); }
+    rectControl(id) {
+      const pz = this.p.piezas[id] || KD.PIEZAS_BASE[id];
+      const L = pz.lugar || { x: 0.5, y: 0.85 }, tam = (pz.ajustes && pz.ajustes.tam) || 1;
+      const r = (id === 'ctrlJoystick' ? 22 : 13) * tam;
+      return { x: L.x * this.W, y: L.y * this.H, r, pz };
+    }
+    dibujarControles(ctx) {
+      for (const id of this.controles()) {
+        const { x, y, r, pz } = this.rectControl(id);
+        const aj = pz.ajustes || {}, col = pz.colores || {};
+        ctx.save(); ctx.globalAlpha = aj.opacidad == null ? 0.5 : aj.opacidad;
+        const activo = this.ctrlActivos && this.ctrlActivos.has(id);
+        if (id === 'ctrlJoystick') {
+          const jx = this.input.joy.activo ? this.input.joy.cx : x, jy = this.input.joy.activo ? this.input.joy.cy : y;
+          ctx.strokeStyle = col.borde || '#FFFFFF'; ctx.lineWidth = 1; ctx.fillStyle = KD.alfa(col.fondo || '#FFFFFF', 0.25);
+          KD.trazarForma(ctx, pz.forma, jx - r, jy - r, r * 2, r * 2, 6); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = col.fondo || '#FFFFFF';
+          const kx = jx + this.input.joy.x * r * 0.6, ky = jy + this.input.joy.y * r * 0.6;
+          KD.trazarForma(ctx, pz.forma, kx - r * 0.42, ky - r * 0.42, r * 0.84, r * 0.84, 4); ctx.fill();
+          this.hit(id, jx - r, jy - r, r * 2, r * 2);
+        } else {
+          const img = pz.arte && pz.arte.src ? KD.Arte.desdeSrc(pz.arte.src) : null;
+          if (img) ctx.drawImage(img, x - r, y - r + (activo ? 1 : 0), r * 2, r * 2);
+          else {
+            ctx.fillStyle = activo ? KD.aclara(col.fondo || '#FFFFFF', 0.3) : col.fondo || '#FFFFFF';
+            KD.trazarForma(ctx, pz.forma, x - r, y - r + (activo ? 1 : 0), r * 2, r * 2, 5); ctx.fill();
+            ctx.strokeStyle = col.borde || '#FFFFFF'; ctx.lineWidth = 1; ctx.stroke();
+            if (pz.icono) KD.Texto.dibujar(ctx, pz.icono, x, y - 3 + (activo ? 1 : 0), { color: col.texto || '#0C0918', alinear: 'centro', sombra: null });
+          }
+          // recarga
+          const ab = { ctrlAtacar: 'atacar', ctrlMagia: 'magia', ctrlEspecial: 'especial', ctrlEsquivar: 'esquivar' }[id];
+          if (ab) { const a = this.ataquesDe(ab)[0]; if (a) { const rc = this.recargas[a.id] || 0; if (rc > 0 || this.mana < (a.mana || 0)) { ctx.globalAlpha = 0.5; ctx.fillStyle = '#0C0918'; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * KD.clamp(rc / (a.recarga || 1), 0, 1) + (this.mana < (a.mana || 0) ? Math.PI * 2 : 0)); ctx.fill(); } } }
+          this.hit(id, x - r, y - r, r * 2, r * 2);
+        }
+        ctx.restore();
+      }
+    }
+
+    /* ---------------- entrada ---------------- */
+    enlazar() {
+      const c = this.canvas;
+      this._down = (e) => this.punteroAbajo(e);
+      this._move = (e) => this.punteroMueve(e);
+      this._up = (e) => this.punteroArriba(e);
+      this._key = (e) => this.tecla(e, true);
+      this._keyUp = (e) => this.tecla(e, false);
+      this._res = () => this.ajustarTamano();
+      c.addEventListener('pointerdown', this._down);
+      window.addEventListener('pointermove', this._move);
+      window.addEventListener('pointerup', this._up);
+      window.addEventListener('pointercancel', this._up);
+      window.addEventListener('resize', this._res);
+      if (!this.op.vistaPrevia) { window.addEventListener('keydown', this._key); window.addEventListener('keyup', this._keyUp); }
+      c.style.touchAction = 'none';
+    }
+    desenlazar() {
+      const c = this.canvas;
+      c.removeEventListener('pointerdown', this._down);
+      window.removeEventListener('pointermove', this._move);
+      window.removeEventListener('pointerup', this._up);
+      window.removeEventListener('pointercancel', this._up);
+      window.removeEventListener('resize', this._res);
+      window.removeEventListener('keydown', this._key);
+      window.removeEventListener('keyup', this._keyUp);
+    }
+    aLogico(e) {
+      const r = this.canvas.getBoundingClientRect();
+      return { x: (e.clientX - r.left) / r.width * this.W, y: (e.clientY - r.top) / r.height * this.H };
+    }
+    punteroAbajo(e) {
+      e.preventDefault();
+      KD.Audio.iniciar(); KD.Audio.reanudar();
+      const { x, y } = this.aLogico(e);
+      if (this.op.vistaPrevia) {
+        for (let i = this.hits.length - 1; i >= 0; i--) { const h = this.hits[i]; if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) { if (this.op.alTocarPieza) this.op.alTocarPieza(h.id); return; } }
+        if (this.op.alTocarPieza) this.op.alTocarPieza('mundo');
+        return;
+      }
+      try { this.canvas.setPointerCapture(e.pointerId); } catch (er) { /* nada */ }
+      const info = { x, y, sx: x, sy: y, ctrl: null, boton: null, t: this.t };
+      this.punteros.set(e.pointerId, info);
+      for (const b of this.botones) if (!b.bloqueado && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) { info.boton = b; this.presionado = b.id; return; }
+      if (this.estado === 'marca') { this.cambiarEstado('titulo'); return; }
+      if (this.estado === 'titulo') { this.sfxPieza('btnJugar'); this.cambiarEstado('jugando'); return; }
+      if (this.estado !== 'jugando') { if (this.G.punteroPantalla) this.G.punteroPantalla(this, 'abajo', x, y); return; }
+      for (const id of this.controles()) {
+        const { x: cx, y: cy, r } = this.rectControl(id);
+        const radio = id === 'ctrlJoystick' ? r * 1.6 : r * 1.35;
+        if (KD.dist(x, y, cx, cy) <= radio) { info.ctrl = id; this.activarControl(id, info, true); return; }
+      }
+      if (this.controles().includes('ctrlJoystick') && x < this.W * 0.6 && y > this.H * 0.45) { info.ctrl = 'ctrlJoystick'; this.activarControl('ctrlJoystick', info, true, true); return; }
+      if (this.G.puntero) this.G.puntero(this, 'abajo', x, y, info);
+    }
+    punteroMueve(e) {
+      const info = this.punteros.get(e.pointerId);
+      if (!info) return;
+      const { x, y } = this.aLogico(e);
+      info.x = x; info.y = y;
+      if (info.boton) { const b = info.boton; this.presionado = x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h ? b.id : null; return; }
+      if (info.ctrl === 'ctrlJoystick') { const j = this.input.joy; const r = this.rectControl('ctrlJoystick').r; let dx = (x - j.cx) / r, dy = (y - j.cy) / r; const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; } j.x = dx; j.y = dy; return; }
+      if (info.ctrl) {
+        const { x: cx, y: cy, r } = this.rectControl(info.ctrl);
+        if (KD.dist(x, y, cx, cy) > r * 2.2) { this.activarControl(info.ctrl, info, false); info.ctrl = null; }
+        return;
+      }
+      if (this.G.puntero && this.estado === 'jugando') this.G.puntero(this, 'mueve', x, y, info);
+      else if (this.G.punteroPantalla) this.G.punteroPantalla(this, 'mueve', x, y);
+    }
+    punteroArriba(e) {
+      const info = this.punteros.get(e.pointerId);
+      if (!info) return;
+      this.punteros.delete(e.pointerId);
+      if (info.boton) {
+        const b = info.boton;
+        this.presionado = null;
+        if (info.x >= b.x && info.x <= b.x + b.w && info.y >= b.y && info.y <= b.y + b.h) {
+          this.sfxPieza(b.id);
+          const pz = this.p.piezas[b.id];
+          if (pz && pz.ajustes && pz.ajustes.vibrar) this.vibrar(15);
+          b.accion();
+        }
+        return;
+      }
+      if (info.ctrl) { this.activarControl(info.ctrl, info, false); return; }
+      if (this.G.puntero && this.estado === 'jugando') this.G.puntero(this, 'arriba', info.x, info.y, info);
+      else if (this.G.punteroPantalla) this.G.punteroPantalla(this, 'arriba', info.x, info.y);
+    }
+    activarControl(id, info, on, dinamico) {
+      this.ctrlActivos = this.ctrlActivos || new Set();
+      if (on) this.ctrlActivos.add(id); else this.ctrlActivos.delete(id);
+      const I = this.input;
+      if (id === 'ctrlJoystick') {
+        if (on) { const c = this.rectControl(id); I.joy.activo = true; I.joy.cx = dinamico ? info.x : c.x; I.joy.cy = dinamico ? info.y : c.y; I.joy.x = 0; I.joy.y = 0; if (!dinamico) { const r = c.r; I.joy.x = KD.clamp((info.x - c.x) / r, -1, 1); I.joy.y = KD.clamp((info.y - c.y) / r, -1, 1); } }
+        else { I.joy.activo = false; I.joy.x = 0; I.joy.y = 0; }
+        return;
+      }
+      const mapa = { ctrlIzq: 'izq', ctrlDer: 'der', ctrlSaltar: 'saltoSost', ctrlAtacar: 'atacar', ctrlMagia: 'magia', ctrlEspecial: 'especial', ctrlEsquivar: 'esquivar' };
+      const k = mapa[id];
+      if (!k) return;
+      if (k === 'saltoSost') { I.saltoSost = on; if (on) I.salto = true; }
+      else I[k] = on;
+      if (on) { const pz = this.p.piezas[id]; if (pz && pz.ajustes && pz.ajustes.vibrar !== false) this.vibrar(8); }
+    }
+    tecla(e, on) {
+      const I = this.input, k = e.key;
+      if (['ArrowLeft', 'a', 'A'].includes(k)) I.izq = on;
+      else if (['ArrowRight', 'd', 'D'].includes(k)) I.der = on;
+      else if (['ArrowUp', 'w', 'W'].includes(k)) { I.arriba = on; }
+      else if (['ArrowDown', 's', 'S'].includes(k)) I.abajo = on;
+      else if (k === ' ' || k === 'z' || k === 'Z') { if (on && !I.saltoSost) I.salto = true; I.saltoSost = on; if (on && this.estado === 'titulo') this.cambiarEstado('jugando'); }
+      else if (k === 'x' || k === 'X' || k === 'j') I.atacar = on;
+      else if (k === 'c' || k === 'C' || k === 'k') I.magia = on;
+      else if (k === 'v' || k === 'V') I.especial = on;
+      else if (k === 'Shift') I.esquivar = on;
+      else if (k === 'Enter' && on) { if (this.estado === 'titulo' || this.estado === 'marca') this.cambiarEstado('jugando'); else if (this.estado === 'pausa') this.reanudar(); else if (this.estado === 'fin') this.reiniciarPartida(false); }
+      else if ((k === 'Escape' || k === 'p') && on) { if (this.estado === 'jugando') this.pausar(); else if (this.estado === 'pausa') this.reanudar(); }
+      else return;
+      if (!I.joy.activo) { I.joy.x = (I.der ? 1 : 0) - (I.izq ? 1 : 0); I.joy.y = (I.abajo ? 1 : 0) - (I.arriba ? 1 : 0); }
+      e.preventDefault();
+    }
+
+    /* ---------------- actualizar ---------------- */
+    actualizar(dt) {
+      this.t += dt; this.tEstado += dt;
+      if (this.transicion) { this.transicion.t += dt; if (this.transicion.t > 0.5) this.transicion = null; }
+      if (this.efectoTemblor > 0) { this.efectoTemblor -= dt; if (this.efectoTemblor <= 0) this.fuerzaTemblor = 0; }
+      if (this.flashT > 0) this.flashT -= dt;
+      if (this.flashBlanco > 0) this.flashBlanco -= dt;
+      if (this.estado === 'marca' && this.tEstado > 1.6) this.cambiarEstado('titulo');
+      if (this.op.vistaPrevia) { if (this.G.animarVista) this.G.animarVista(this, dt); return; }
+      if (this.estado !== 'jugando') { if (this.G.actualizarPantalla) this.G.actualizarPantalla(this, dt); this.input.salto = false; return; }
+      if (this.pausaGolpe > 0) { this.pausaGolpe -= dt; return; }
+      this.tiempo += dt;
+      const j = this.jugador;
+      if (j.inv > 0) j.inv -= dt;
+      if (j.danoT > 0) j.danoT -= dt;
+      if (j.atacandoT > 0) j.atacandoT -= dt;
+      if (j.escudoT > 0) j.escudoT -= dt;
+      if (j.muerto) { this.tMuerte -= dt; if (this.tMuerte <= 0) { this.perder(); return; } }
+      this.G.actualizar(this, dt);
+      this.actualizarCombate(dt);
+      for (const t of timersDe(this)) { t.t -= dt; if (t.t <= 0) { t.fn(); t.hecho = true; } }
+      this._timers = (this._timers || []).filter((t) => !t.hecho);
+      for (const p of this.particulas) { p.vida -= dt; p.vy += (p.grav || 0) * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.96; p.vy *= 0.96; }
+      this.particulas = this.particulas.filter((p) => p.vida > 0);
+      if (this.particulas.length > 400) this.particulas.splice(0, this.particulas.length - 400);
+      for (const f of this.flotantes) { f.vida -= dt; f.y -= 18 * dt; }
+      this.flotantes = this.flotantes.filter((f) => f.vida > 0);
+      for (const ef of this.efectos) ef.vida -= dt;
+      this.efectos = this.efectos.filter((f) => f.vida > 0);
+      this.enemigos = this.enemigos.filter((e) => !e.muerto || e.quitar === false);
+      this.input.salto = false;
+    }
+
+    /* ---------------- dibujar ---------------- */
+    dibujar() {
+      const ctx = this.ctx;
+      ctx.setTransform(this.Z, 0, 0, this.Z, 0, 0);
+      ctx.imageSmoothingEnabled = this.Z > 1;
+      this.botones = []; this.hits = [];
+      ctx.save();
+      if (this.fuerzaTemblor > 0) ctx.translate(Math.round(KD.rand(-1, 1) * this.fuerzaTemblor), Math.round(KD.rand(-1, 1) * this.fuerzaTemblor));
+      if (this.estado === 'marca') this.pantallaMarca(ctx);
+      else {
+        this.G.dibujar(this, ctx);
+        this.dibujarClima(ctx);
+        if (this.estado === 'jugando' || this.estado === 'pausa' || this.estado === 'mejora') {
+          this.dibujarHUD(ctx);
+          if (this.estado === 'jugando') {
+            this.dibujarControles(ctx);
+            this.dibujarBoton(ctx, 'btnPausa', this.W - 12, 10, 16, 14, '', () => this.pausar(), { icono: 'pausa' });
+          }
+        }
+      }
+      ctx.restore();
+      if (this.flashT > 0) { ctx.fillStyle = KD.alfa('#E0453A', Math.min(0.45, this.flashT)); ctx.fillRect(0, 0, this.W, 3); ctx.fillRect(0, this.H - 3, this.W, 3); ctx.fillRect(0, 0, 3, this.H); ctx.fillRect(this.W - 3, 0, 3, this.H); ctx.fillStyle = KD.alfa('#E0453A', this.flashT * 0.25); ctx.fillRect(0, 0, this.W, this.H); }
+      if (this.flashBlanco > 0) { ctx.fillStyle = KD.alfa('#FFFFFF', this.flashBlanco * 2); ctx.fillRect(0, 0, this.W, this.H); }
+      if (this.estado === 'titulo') this.pantallaTitulo(ctx);
+      else if (this.estado === 'pausa') this.pantallaPausa(ctx);
+      else if (this.estado === 'fin') this.pantallaFin(ctx, false);
+      else if (this.estado === 'victoria') this.pantallaFin(ctx, true);
+      else if (this.estado === 'mejora' && this.G.dibujarMejora) this.G.dibujarMejora(this, ctx);
+      if (this.transicion) this.dibujarTransicion(ctx);
+      if (this.op.vistaPrevia && this.op.resaltar) { const h = this.hits.filter((x) => x.id === this.op.resaltar).pop(); if (h) { ctx.strokeStyle = '#F8CD47'; ctx.setLineDash([2, 2]); ctx.lineWidth = 1; ctx.strokeRect(Math.round(h.x) - 1.5, Math.round(h.y) - 1.5, Math.round(h.w) + 3, Math.round(h.h) + 3); ctx.setLineDash([]); } }
+      const out = this.canvas.getContext('2d');
+      out.imageSmoothingEnabled = this.Z > 1;
+      out.drawImage(this.buf, 0, 0, this.canvas.width, this.canvas.height);
+    }
+    enMundo(ctx, fn) {
+      ctx.save(); ctx.translate(-Math.round(this.cam.x), -Math.round(this.cam.y)); fn(); ctx.restore();
+    }
+    dibujarComunes(ctx) {
+      for (const ef of this.efectos) {
+        const k = 1 - ef.vida / ef.max;
+        ctx.save(); ctx.globalAlpha = 1 - k; ctx.strokeStyle = ef.color; ctx.fillStyle = ef.color;
+        if (ef.tipo === 'tajo') { const a = Math.atan2(ef.dy, ef.dx); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(ef.x, ef.y, ef.r * (0.6 + k * 0.4), a - 1.1, a + 1.1); ctx.stroke(); ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(ef.x, ef.y, ef.r * (0.4 + k * 0.4), a - 0.8, a + 0.8); ctx.stroke(); }
+        else if (ef.tipo === 'onda') { ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(ef.x, ef.y, Math.max(1, ef.r * (0.2 + k * 0.8)), 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = (1 - k) * 0.2; ctx.fill(); }
+        ctx.restore();
+      }
+      for (const pr of this.proyectiles) {
+        ctx.fillStyle = pr.color || '#FFFFFF';
+        if (pr.tipo === 'magico') { ctx.globalAlpha = 0.4; ctx.beginPath(); ctx.arc(pr.x, pr.y, pr.r + 2, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; }
+        ctx.fillRect(Math.round(pr.x - pr.r), Math.round(pr.y - pr.r), pr.r * 2, pr.r * 2);
+        if (!pr.deJugador) { ctx.fillStyle = '#FFFFFF'; ctx.fillRect(Math.round(pr.x) - 1, Math.round(pr.y) - 1, 1, 1); }
+      }
+      for (const al of this.aliados) { if (al.x == null) continue; ctx.fillStyle = al.color; ctx.globalAlpha = 0.8; ctx.beginPath(); ctx.arc(al.x, al.y, 4, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; }
+      for (const p of this.particulas) { ctx.globalAlpha = KD.clamp(p.vida / p.max, 0, 1); ctx.fillStyle = p.color; ctx.fillRect(Math.round(p.x), Math.round(p.y), p.tam, p.tam); }
+      ctx.globalAlpha = 1;
+      for (const f of this.flotantes) { ctx.globalAlpha = KD.clamp(f.vida * 2, 0, 1); KD.Texto.dibujar(ctx, f.txt, f.x, f.y, { color: f.color, alinear: 'centro' }); }
+      ctx.globalAlpha = 1;
+    }
+
+    /* ---------------- pantallas ---------------- */
+    capaPantalla(ctx, id, alfa = 0.6) {
+      const pz = this.p.piezas[id] || {};
+      const img = pz.arte && pz.arte.src ? KD.Arte.desdeSrc(pz.arte.src) : null;
+      if (img) { const ar = img.width / img.height; const w = Math.max(this.W, this.H * ar); ctx.drawImage(img, (this.W - w) / 2, 0, w, w / ar); }
+      else if (pz.colores && pz.colores.fondo) { ctx.fillStyle = KD.alfa(pz.colores.fondo, alfa); ctx.fillRect(0, 0, this.W, this.H); }
+      this.hit(id, 0, 0, this.W, this.H);
+      return pz;
+    }
+    tituloGrande(ctx, txt, y, color, sombra) {
+      const lineas = KD.Texto.renglones(txt, this.W - 16, 2);
+      const tam = lineas.length > 2 ? 1 : 2;
+      const ls = tam === 1 ? KD.Texto.renglones(txt, this.W - 16, 1) : lineas;
+      ls.forEach((l, i) => KD.Texto.dibujar(ctx, l, this.W / 2, y + i * (tam * 9), { color, tam, alinear: 'centro', sombra: sombra || '#0C0918' }));
+      return ls.length * tam * 9;
+    }
+    pantallaMarca(ctx) {
+      ctx.fillStyle = '#0C0918'; ctx.fillRect(0, 0, this.W, this.H);
+      const a = KD.clamp(Math.min(this.tEstado / 0.3, (1.6 - this.tEstado) / 0.3), 0, 1);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = '#F8CD47';
+      const cx = this.W / 2, cy = this.H / 2 - 20;
+      ctx.fillRect(cx - 9, cy, 18, 8); ctx.fillRect(cx - 9, cy - 6, 3, 6); ctx.fillRect(cx - 2, cy - 9, 4, 9); ctx.fillRect(cx + 6, cy - 6, 3, 6);
+      KD.Texto.dibujar(ctx, 'HECHO CON', cx, cy + 16, { color: '#A99BC9', alinear: 'centro' });
+      KD.Texto.dibujar(ctx, 'KINGDRAX ENGINE', cx, cy + 27, { color: '#F8CD47', alinear: 'centro' });
+      ctx.globalAlpha = 1;
+    }
+    pantallaTitulo(ctx) {
+      const pz = this.capaPantalla(ctx, 'pantTitulo', 0.55);
+      const col = pz.colores || {};
+      const t = this.p.textos;
+      const ent = pz.anim && pz.anim.entra === 'cortina' ? KD.clamp(this.tEstado / 0.5, 0, 1) : 1;
+      const y0 = Math.round(this.H * 0.18 - (1 - ent) * 40);
+      const logo = pz.logo && pz.logo.src ? KD.Arte.desdeSrc(pz.logo.src) : null;
+      let alto;
+      if (logo) { const w = Math.min(this.W - 20, logo.width); const h = w * logo.height / logo.width; ctx.drawImage(logo, this.W / 2 - w / 2, y0, w, h); alto = h; }
+      else alto = this.tituloGrande(ctx, t.titulo || this.p.nombre, y0, col.texto || '#F8CD47', col.sombra);
+      if (t.subtitulo) KD.Texto.dibujar(ctx, t.subtitulo, this.W / 2, y0 + alto + 4, { color: '#FFFFFF', alinear: 'centro' });
+      this.hit('textos', 10, y0, this.W - 20, alto + 14);
+      if (this.G.decorTitulo) this.G.decorTitulo(this, ctx);
+      else this.dibujarPersonaje(ctx, this.W / 2, this.H * 0.58, { vista: this.p.genero === 'shooter' ? 'frente' : 'lado', anim: 'quieto', esc: 2 });
+      this.hit('personaje', this.W / 2 - 16, this.H * 0.58 - 40, 32, 40);
+      this.dibujarBoton(ctx, 'btnJugar', this.W / 2, this.H * 0.72, 70, 18, KD.texto(this.p, 'jugar'), () => this.cambiarEstado('jugando'), { seleccionado: true });
+      if (Math.floor(this.t * 2) % 2 === 0) KD.Texto.dibujar(ctx, KD.texto(this.p, 'tocar'), this.W / 2, this.H * 0.82, { color: '#FFFFFF', alinear: 'centro' });
+      if (this.record > 0) KD.Texto.dibujar(ctx, KD.texto(this.p, 'record') + ' ' + this.record, this.W / 2, this.H * 0.9, { color: '#A99BC9', alinear: 'centro' });
+    }
+    pantallaPausa(ctx) {
+      const pz = this.capaPantalla(ctx, 'pantPausa', 0.7);
+      KD.Texto.dibujar(ctx, KD.texto(this.p, 'pausa'), this.W / 2, this.H * 0.28, { color: (pz.colores && pz.colores.texto) || '#FFFFFF', alinear: 'centro', tam: 2 });
+      this.dibujarBoton(ctx, 'btnReanudar', this.W / 2, this.H * 0.45, 80, 18, KD.texto(this.p, 'reanudar'), () => this.reanudar(), { seleccionado: true });
+      this.dibujarBoton(ctx, 'btnReiniciar', this.W / 2, this.H * 0.55, 80, 18, KD.texto(this.p, 'reiniciar'), () => this.reiniciarPartida(false));
+      this.dibujarBoton(ctx, 'btnMenu', this.W / 2, this.H * 0.65, 80, 18, KD.texto(this.p, 'menu'), () => this.salir());
+    }
+    pantallaFin(ctx, gano) {
+      const pz = this.capaPantalla(ctx, gano ? 'pantVictoria' : 'pantFin', 0.72);
+      const col = (pz.colores && pz.colores.texto) || (gano ? '#F8CD47' : '#FF518A');
+      const ent = KD.clamp(this.tEstado / 0.4, 0, 1);
+      KD.Texto.dibujar(ctx, KD.texto(this.p, gano ? 'victoria' : 'fin'), this.W / 2, this.H * 0.25 - (1 - ent) * 20, { color: col, alinear: 'centro', tam: 2 });
+      KD.Texto.dibujar(ctx, KD.texto(this.p, 'puntos') + ' ' + this.puntos, this.W / 2, this.H * 0.38, { color: '#FFFFFF', alinear: 'centro' });
+      KD.Texto.dibujar(ctx, (this.nuevoRecord ? '¡' : '') + KD.texto(this.p, 'record') + ' ' + this.record + (this.nuevoRecord ? '!' : ''), this.W / 2, this.H * 0.43, { color: this.nuevoRecord ? '#F8CD47' : '#A99BC9', alinear: 'centro' });
+      if (gano && this.G.haySiguiente && this.G.haySiguiente(this)) this.dibujarBoton(ctx, 'btnSiguiente', this.W / 2, this.H * 0.55, 80, 18, KD.texto(this.p, 'siguiente'), () => { this.G.siguiente(this); }, { seleccionado: true });
+      else this.dibujarBoton(ctx, 'btnReintentar', this.W / 2, this.H * 0.55, 80, 18, KD.texto(this.p, 'reintentar'), () => this.reiniciarPartida(false), { seleccionado: true });
+      this.dibujarBoton(ctx, 'btnMenu', this.W / 2, this.H * 0.65, 80, 18, KD.texto(this.p, 'menu'), () => this.salir());
+      if (gano && Math.random() < 0.4) this.particulas.push({ x: Math.random() * this.W, y: -2, vx: KD.rand(-10, 10), vy: 40, vida: 3, max: 3, color: KD.pick(['#F8CD47', '#FF518A', '#61CFEF', '#47D181']), tam: 2, grav: 10 });
+      if (gano) { for (const p of this.particulas) { p.vida -= 1 / 60; p.vy += 10 / 60; p.x += p.vx / 60; p.y += p.vy / 60; } this.particulas = this.particulas.filter((p) => p.vida > 0); for (const p of this.particulas) { ctx.fillStyle = p.color; ctx.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); } }
+    }
+    salir() {
+      if (this.op.alSalir) { this.op.alSalir(); return; }
+      this.nivelIdx = 0;
+      this.reiniciarPartida(true);
+      this.cambiarEstado('titulo');
+    }
+    dibujarTransicion(ctx) {
+      const tr = this.transicion, k = tr.t / 0.5;
+      const cubre = k < 0.5 ? k * 2 : (1 - k) * 2;
+      if (tr.tipo === 'fundido') { ctx.fillStyle = KD.alfa('#0C0918', cubre); ctx.fillRect(0, 0, this.W, this.H); }
+      else if (tr.tipo === 'circulo') { ctx.save(); ctx.fillStyle = '#0C0918'; ctx.beginPath(); ctx.rect(0, 0, this.W, this.H); ctx.arc(this.W / 2, this.H / 2, Math.max(0, (1 - cubre) * this.H * 0.75), 0, Math.PI * 2, true); ctx.fill(); ctx.restore(); }
+      else { const t = 12; ctx.fillStyle = '#0C0918'; for (let y = 0; y < this.H; y += t) for (let x = 0; x < this.W; x += t) { const s = KD.clamp(cubre * 2 - ((x + y) / (this.W + this.H)), 0, 1) * t; if (s > 0) ctx.fillRect(x + (t - s) / 2, y + (t - s) / 2, s, s); } }
+    }
+  }
+
+  function timersDe(j) { return j._timers || []; }
+  function setTimeoutJuego(j, seg, fn) { (j._timers = j._timers || []).push({ t: seg, fn }); }
+  KD.esperarJuego = setTimeoutJuego;
+  KD.Juego = Juego;
+})();
+
+;
+/* Género: Plataformas (como Pip) — niveles por cuadritos, saltos, enemigos y meta */
+(function () {
+  'use strict';
+  const KD = window.KD;
+  const T = 16, FILAS = 18;
+  KD.TILES_PLATAFORMAS = {
+    '.': 'Vacío', '#': 'Suelo', '=': 'Plataforma que se atraviesa', '^': 'Pinchos', 'o': 'Moneda', 'F': 'Meta',
+    'e': 'Enemigo caminante', 'v': 'Enemigo volador', 'P': 'Inicio', '*': 'Punto de guardado', '+': 'Poción de vida', 'B': 'Caja que se rompe',
+    '1': 'Enemigo 1 de tu lista', '2': 'Enemigo 2', '3': 'Enemigo 3', '4': 'Enemigo 4', '5': 'Enemigo 5'
+  };
+
+  function generarNivel(semilla, dificultad = 1, ancho = 70) {
+    const r = KD.rng(semilla);
+    const g = [];
+    for (let y = 0; y < FILAS; y++) g.push(new Array(ancho).fill('.'));
+    let altura = 13;
+    const pon = (x, y, c) => { if (x >= 0 && x < ancho && y >= 0 && y < FILAS) g[y][x] = c; };
+    for (let x = 0; x < ancho; x++) {
+      const zonaSegura = x < 6 || x > ancho - 7;
+      if (!zonaSegura && r() < 0.12 + dificultad * 0.03 && x % 1 === 0) {
+        // huecos de 2 o 3 cuadritos: siempre se pueden saltar con el salto normal
+        const hueco = 2 + (r() < Math.min(0.6, dificultad * 0.3) ? 1 : 0);
+        for (let k = 0; k < hueco && x < ancho - 7; k++, x++) if (hueco === 3 && k === 1 && r() < 0.5) pon(x, altura - 2, '=');
+      }
+      if (!zonaSegura && r() < 0.18) altura = KD.clamp(altura + (r() < 0.5 ? -1 : 1), 10, 15);
+      for (let y = altura; y < FILAS; y++) pon(x, y, '#');
+      if (!zonaSegura && r() < 0.06 * dificultad) pon(x, altura - 1, '^');
+      else if (!zonaSegura && r() < 0.16) pon(x, altura - 1 - (r() < 0.4 ? 2 : 0), 'o');
+      if (!zonaSegura && r() < 0.05 + dificultad * 0.02) pon(x, altura - 1, 'e');
+      if (!zonaSegura && r() < 0.025 * dificultad) pon(x, altura - 5, 'v');
+      if (!zonaSegura && r() < 0.06) { const py = altura - 4; for (let k = 0; k < 3; k++) pon(x + k, py, '='); pon(x + 1, py - 1, 'o'); }
+      if (x === Math.floor(ancho / 2)) pon(x, altura - 1, '*');
+      if (!zonaSegura && r() < 0.015) pon(x, altura - 1, '+');
+      if (!zonaSegura && r() < 0.03) pon(x, altura - 1, 'B');
+    }
+    // limpiar encima de suelo
+    pon(2, 12, 'P');
+    for (let y = 0; y < FILAS; y++) if (g[y][2] === '#' && y < 13) g[y][2] = '.';
+    let metaY = 0; for (let y = 0; y < FILAS; y++) if (g[y][ancho - 3] === '#') { metaY = y - 1; break; }
+    pon(ancho - 3, metaY, 'F');
+    let inicioY = 0; for (let y = 0; y < FILAS; y++) if (g[y][2] === '#') { inicioY = y - 1; break; }
+    for (let y = 0; y < FILAS; y++) if (g[y][2] === 'P') g[y][2] = '.';
+    pon(2, inicioY, 'P');
+    return { nombre: 'Nivel', filas: g.map((f) => f.join('')) };
+  }
+  KD.generarNivelPlataformas = generarNivel;
+
+  KD.Generos.plataformas = {
+    nombre: 'Plataformas', vista: 'lado', panel: 'Editor de niveles, saltos y metas',
+    ajustes: [
+      { id: 'velocidad', nombre: 'Velocidad al caminar', tipo: 'rango', min: 40, max: 140, paso: 5, def: 75 },
+      { id: 'salto', nombre: 'Fuerza del salto', tipo: 'rango', min: 160, max: 380, paso: 5, def: 260 },
+      { id: 'gravedad', nombre: 'Gravedad', tipo: 'rango', min: 400, max: 1200, paso: 20, def: 760 },
+      { id: 'dobleSalto', nombre: 'Doble salto', tipo: 'si', def: false },
+      { id: 'pisar', nombre: 'Pisar enemigos los derrota', tipo: 'si', def: true },
+      { id: 'inercia', nombre: 'Resbaloso', tipo: 'rango', min: 0, max: 90, paso: 5, def: 20, unidad: '%' }
+    ],
+    alCrear(p) { p.niveles = [generarNivel(11, 1), generarNivel(23, 1.5), generarNivel(37, 2)].map((n, i) => Object.assign(n, { nombre: 'Nivel ' + (i + 1) })); },
+
+    crear(j) {
+      if (!j.p.niveles.length) this.alCrear(j.p);
+      j.nivelIdx = KD.clamp(j.nivelIdx || 0, 0, j.p.niveles.length - 1);
+      const nv = j.p.niveles[j.nivelIdx];
+      j.mapa = nv.filas.map((f) => f.split(''));
+      j.anchoMapa = Math.max(...j.mapa.map((f) => f.length)) * T;
+      j.altoMapa = j.mapa.length * T;
+      const J = j.jugador;
+      J.w = 8; J.h = 15; J.x = 40; J.y = 100;
+      j.cajas = [];
+      const voladores = j.p.enemigos.filter((e) => e.activo !== false && e.tipo === 'volador');
+      const suelo = j.p.enemigos.filter((e) => e.activo !== false && e.tipo !== 'volador' && e.tipo !== 'jefe');
+      j.mapa.forEach((fila, y) => fila.forEach((c, x) => {
+        const px = x * T + T / 2, py = y * T + T;
+        if (c === 'P') { J.x = px; J.y = py; fila[x] = '.'; }
+        else if (c === 'o') { j.items.push({ tipo: 'moneda', x: px, y: py - 2 }); fila[x] = '.'; }
+        else if (c === '+') { j.items.push({ tipo: 'pocion', x: px, y: py - 1 }); fila[x] = '.'; }
+        else if (c === '*') { j.items.push({ tipo: 'estrella', x: px, y: py - 1 }); fila[x] = '.'; }
+        else if (c === 'F') { j.meta = { x: px, y: py }; fila[x] = '.'; }
+        else if (c === 'B') { j.cajas.push({ x: x * T, y: y * T, w: T, h: T }); fila[x] = 'B'; }
+        else if (c === 'e' && suelo.length) { j.crearEnemigo(suelo[(x + y) % suelo.length], px, py); fila[x] = '.'; }
+        else if (c === 'v' && (voladores.length || suelo.length)) { const e = j.crearEnemigo((voladores.length ? voladores : suelo)[(x) % (voladores.length || suelo.length)], px, py); e.baseY = py; fila[x] = '.'; }
+        else if (c >= '1' && c <= '9') {
+          const def = j.p.enemigos[+c - 1];
+          if (def && def.activo !== false) { const e = j.crearEnemigo(def, px, def.tipo === 'volador' ? py - 8 : py); e.baseY = e.y; }
+          fila[x] = '.';
+        }
+        else if (c === 'e' || c === 'v') fila[x] = '.';
+      }));
+      j.guardado = { x: J.x, y: J.y };
+      J.vistaDir = 'lado'; J.espejo = false;
+      j.coyote = 0; j.bufSalto = 0; j.saltos = 0;
+      for (const e of j.enemigos) { e.dirX = -1; if (e.baseY == null) e.baseY = e.y; }
+      this.camara(j, true);
+    },
+    celda(j, px, py) { const x = Math.floor(px / T), y = Math.floor(py / T); if (y < 0) return '.'; if (x < 0 || x >= (j.mapa[0] || []).length) return '#'; return (j.mapa[y] && j.mapa[y][x]) || '.'; },
+    solido(c) { return c === '#' || c === 'B'; },
+    moverCuerpo(j, o, dt, saltaPlataformas) {
+      // horizontal
+      o.x += o.vx * dt;
+      const izq = o.x - o.w / 2, der = o.x + o.w / 2;
+      for (const yy of [o.y - 1, o.y - o.h / 2, o.y - o.h + 1]) {
+        if (this.solido(this.celda(j, der, yy))) { o.x = Math.floor(der / T) * T - o.w / 2 - 0.01; o.choqueX = 1; }
+        else if (this.solido(this.celda(j, izq, yy))) { o.x = (Math.floor(izq / T) + 1) * T + o.w / 2 + 0.01; o.choqueX = -1; }
+      }
+      // vertical
+      const antes = o.y;
+      o.y += o.vy * dt;
+      o.enSuelo = false;
+      for (const xx of [o.x - o.w / 2 + 1, o.x + o.w / 2 - 1]) {
+        const c = this.celda(j, xx, o.y);
+        if (o.vy >= 0 && (this.solido(c) || (c === '=' && !saltaPlataformas && Math.floor(antes / T) < Math.floor(o.y / T) + 1 && antes <= Math.floor(o.y / T) * T + 1))) { o.y = Math.floor(o.y / T) * T; o.vy = 0; o.enSuelo = true; }
+        const cc = this.celda(j, xx, o.y - o.h);
+        if (o.vy < 0 && this.solido(cc)) { o.y = (Math.floor((o.y - o.h) / T) + 1) * T + o.h; o.vy = 0; if (cc === 'B') this.romperCaja(j, xx, o.y - o.h - 2); }
+      }
+    },
+    romperCaja(j, px, py) {
+      const x = Math.floor(px / T), y = Math.floor(py / T);
+      if (j.mapa[y] && j.mapa[y][x] === 'B') { j.mapa[y][x] = '.'; j.chispas(x * T + 8, y * T + 8, '#C48A4F', 14, 60, 0.5, 200); j.ganarPuntos(5); j.sfx('golpe'); if (Math.random() < 0.5) j.items.push({ tipo: 'moneda', x: x * T + 8, y: y * T + 6 }); }
+    },
+    empujeJugador(j, desdeX) { const J = j.jugador; J.vx = (J.x < desdeX ? -1 : 1) * 90; J.vy = -150; },
+    gravedadProyectil: true,
+    proyectilChoca(j, pr) { const c = this.celda(j, pr.x, pr.y); if (c === 'B' && pr.deJugador) { this.romperCaja(j, pr.x, pr.y); return true; } return this.solido(c); },
+    golpeEnZona(j, x, y, r) { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const px = x + dx * r * 0.5, py = y + dy * r * 0.5; if (this.celda(j, px, py) === 'B') this.romperCaja(j, px, py); } },
+    movimiento(j, a, o) { const J = j.jugador; J.vx = (J.espejo ? -1 : 1) * 260; J.dashT = 0.18; j.chispas(J.x, J.y - 6, '#FFFFFF', 8, 40, 0.3); },
+
+    actualizar(j, dt) {
+      const a = j.p.ajustes, J = j.jugador, I = j.input, st = j.p.personaje.stats;
+      if (J.muerto) { J.vy += a.gravedad * dt; J.y += J.vy * dt; return; }
+      const dir = (I.der || I.joy.x > 0.3 ? 1 : 0) - (I.izq || I.joy.x < -0.3 ? 1 : 0);
+      const vmax = a.velocidad * (st.velocidad || 1);
+      const fr = 1 - (a.inercia || 0) / 100;
+      if (J.dashT > 0) { J.dashT -= dt; J.vy = 0; }
+      else J.vx = KD.lerp(J.vx, dir * vmax, KD.clamp(dt * 18 * fr + 0.02, 0, 1));
+      if (dir) J.espejo = dir < 0;
+      if (I.salto) j.bufSalto = 0.12;
+      j.bufSalto -= dt; j.coyote -= dt;
+      if (J.enSuelo) { j.coyote = 0.1; j.saltos = 0; }
+      if (j.bufSalto > 0 && (j.coyote > 0 || (a.dobleSalto && j.saltos < 2))) {
+        J.vy = -a.salto * (st.salto || 1) * (j.coyote > 0 ? 1 : 0.85); j.saltos = j.coyote > 0 ? 1 : 2; j.coyote = 0; j.bufSalto = 0;
+        j.sfx('salto'); j.chispas(J.x, J.y, '#FFFFFF', 5, 30, 0.3);
+      }
+      if (!I.saltoSost && J.vy < -80) J.vy += a.gravedad * dt * 1.4;
+      J.vy = Math.min(J.vy + a.gravedad * dt, 420);
+      this.moverCuerpo(j, J, dt, I.abajo || I.joy.y > 0.6);
+      J.anim = !J.enSuelo ? 'saltar' : Math.abs(J.vx) > 10 ? (Math.abs(J.vx) > vmax * 0.8 ? 'correr' : 'caminar') : 'quieto';
+      // ataques
+      const o = { x: J.x + (J.espejo ? -6 : 6), y: J.y - 8, dx: J.espejo ? -1 : 1, dy: 0 };
+      if (I.atacar) { const at = j.ataquesDe('atacar')[0]; if (at) j.usarAtaque(at, o); }
+      if (I.magia) { const at = j.ataquesDe('magia')[0]; if (at) j.usarAtaque(at, o); }
+      if (I.especial) { const at = j.ataquesDe('especial')[0]; if (at) j.usarAtaque(at, o); }
+      if (I.esquivar) { const at = j.ataquesDe('esquivar')[0]; if (at) j.usarAtaque(at, o); }
+      for (const at of j.ataquesDe('auto')) j.usarAtaque(at, o);
+      // pinchos
+      const pie = this.celda(j, J.x, J.y - 2);
+      if (pie === '^') j.danarJugador(1, J.x + (J.espejo ? 8 : -8));
+      // caída
+      if (J.y > j.altoMapa + 40) {
+        j.vida -= 1; j.sfx('dano'); j.temblor(3, 0.3);
+        if (j.vida <= 0) { j.vida = 0; J.muerto = true; j.tMuerte = 0.01; return; }
+        J.x = j.guardado.x; J.y = j.guardado.y; J.vx = 0; J.vy = 0; J.inv = 1.5;
+      }
+      // objetos
+      for (const it of j.items) {
+        if (it.tomado) continue;
+        if (it.vy != null && !it.suelo) { it.vy += 400 * dt; it.y += it.vy * dt; it.x += (it.vx || 0) * dt; if (this.solido(this.celda(j, it.x, it.y))) { it.y = Math.floor(it.y / T) * T; it.suelo = true; } }
+        if (Math.abs(J.x - it.x) < 9 && Math.abs((J.y - 7) - (it.y - 4)) < 12) {
+          if (it.tipo === 'estrella') { if (!it.activa) { it.activa = true; j.guardado = { x: it.x, y: it.y }; j.sfxPieza('estrella'); j.numero(it.x, it.y - 14, '¡GUARDADO!', '#F8CD47'); } continue; }
+          it.tomado = true;
+          if (it.tipo === 'moneda') { j.ganarMoneda(1); j.chispas(it.x, it.y - 4, '#F8CD47', 6, 30, 0.3); }
+          else if (it.tipo === 'pocion') { j.curar(1); }
+          else if (it.tipo === 'gema') { j.ganarPuntos(20, it.x, it.y - 8); j.sfxPieza('gema'); }
+        }
+      }
+      j.items = j.items.filter((i) => !i.tomado);
+      // enemigos
+      for (const e of j.enemigos) {
+        if (e.muerto) continue;
+        e.t += dt;
+        const lento = e.congelado > 0 ? 0.35 : 1;
+        { const dx = J.x - e.x, dy = (J.y - 8) - (e.y - e.h / 2), d = Math.hypot(dx, dy) || 1; j.talvezDisparar(e, dt, dx / d, dy / d, 150); }
+        if (e.tipo === 'volador') { e.x += Math.sign(J.x - e.x) * 16 * e.velocidad * lento * dt * (Math.abs(J.x - e.x) < 140 ? 1 : 0); e.y = e.baseY + Math.sin(e.t * 2.5) * 14; e.espejo = J.x < e.x; }
+        else if (e.tipo === 'torreta' || e.tipo === 'tirador') {
+          e.vy = Math.min((e.vy || 0) + a.gravedad * dt, 400); e.vx = (e.empX || 0); e.empX = (e.empX || 0) * 0.85; this.moverCuerpo(j, e, dt);
+          e.espejo = J.x < e.x;
+          e.tDisparo = (e.tDisparo || 1.5) - dt;
+          if (e.tDisparo <= 0 && Math.abs(J.x - e.x) < 150 && Math.abs(J.y - e.y) < 60) { e.tDisparo = 2 / e.velocidad; j.disparoEnemigo(e, J.x < e.x ? -1 : 1, 0); }
+        } else {
+          let v = 22 * e.velocidad * lento;
+          if ((e.tipo === 'embestidor' || e.tipo === 'jefe') && Math.abs(J.y - e.y) < 40 && Math.abs(J.x - e.x) < 110) { e.dirX = Math.sign(J.x - e.x) || e.dirX; v *= 3; }
+          e.vx = e.dirX * v + (e.empX || 0); e.empX = (e.empX || 0) * 0.85;
+          if (e.tipo === 'saltarin' && e.enSuelo) { e.salto = (e.salto || 1) - dt; if (e.salto <= 0) { e.vy = -220; e.salto = 1.2; } }
+          e.vy = Math.min((e.vy || 0) + a.gravedad * dt, 400);
+          e.choqueX = 0;
+          this.moverCuerpo(j, e, dt);
+          const delante = e.x + e.dirX * (e.w / 2 + 2);
+          if (e.choqueX || (e.enSuelo && e.tipo !== 'saltarin' && !this.solido(this.celda(j, delante, e.y + 2)) && this.celda(j, delante, e.y + 2) !== '=')) e.dirX *= -1;
+          e.espejo = e.dirX < 0;
+          if (e.y > j.altoMapa + 40) e.muerto = true;
+        }
+        if (!J.muerto && Math.abs(J.x - e.x) < (J.w + e.w) / 2 - 1 && J.y > e.y - e.h && J.y - J.h < e.y) {
+          if (a.pisar && J.vy > 30 && J.y < e.y - e.h / 2 + 4) { j.danarEnemigo(e, { dano: 2, color: '#FFFFFF' }, { dx: 0, dy: 1 }); J.vy = -200; j.saltos = 1; }
+          else j.danarJugador(e.dano || 1, e.x);
+        }
+      }
+      // meta
+      if (j.meta && Math.abs(J.x - j.meta.x) < 10 && Math.abs(J.y - j.meta.y) < 20) { j.ganarPuntos(100 + j.vida * 50); j.ganar(); }
+      this.camara(j);
+    },
+    alMatar(j, e) { j.soltarBotin(e); },
+    camara(j, inmediata) {
+      const J = j.jugador;
+      const tx = KD.clamp(J.x - j.W / 2, 0, Math.max(0, j.anchoMapa - j.W));
+      const ty = KD.clamp(J.y - j.H * 0.6, Math.min(0, j.altoMapa - j.H), Math.max(0, j.altoMapa - j.H + 20));
+      if (inmediata) { j.cam.x = tx; j.cam.y = ty; } else { j.cam.x = KD.lerp(j.cam.x, tx, 0.15); j.cam.y = KD.lerp(j.cam.y, ty, 0.1); }
+    },
+    alRedimensionar(j) { this.camara(j, true); },
+    haySiguiente(j) { return j.nivelIdx < j.p.niveles.length - 1; },
+    siguiente(j) { j.nivelIdx++; const v = j.vida, m = j.monedas, pts = j.puntos; j.reiniciarPartida(false); j.vida = v; j.monedas = m; j.puntos = pts; },
+    animarVista(j) { j.jugador.anim = 'quieto'; },
+
+    dibujar(j, ctx) {
+      j.dibujarFondo(ctx, j.cam.x, j.cam.y);
+      const sp = j.p.piezas.suelo || {}, col = sp.colores || {};
+      const fondo = col.fondo || '#6B4A2F', borde = col.borde || j.p.mundo.acento || '#47D181';
+      const img = sp.arte && sp.arte.src ? KD.Arte.desdeSrc(sp.arte.src) : null;
+      const pinchos = KD.Arte.de((j.p.piezas.pinchos || {}).arte, 'pinchos');
+      const caja = KD.Arte.de((j.p.piezas.obstaculo || {}).arte, 'caja');
+      j.enMundo(ctx, () => {
+        const x0 = Math.max(0, Math.floor(j.cam.x / T)), x1 = Math.min(j.mapa[0].length, Math.ceil((j.cam.x + j.W) / T) + 1);
+        const y0 = Math.max(0, Math.floor(j.cam.y / T)), y1 = Math.min(j.mapa.length, Math.ceil((j.cam.y + j.H) / T) + 1);
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+          const c = j.mapa[y][x], px = x * T, py = y * T;
+          if (c === '#') {
+            const arriba = y > 0 && j.mapa[y - 1][x] !== '#';
+            if (img) ctx.drawImage(img, px, py, T, T);
+            else {
+              ctx.fillStyle = fondo; ctx.fillRect(px, py, T, T);
+              ctx.fillStyle = KD.oscurece(fondo, 0.15); if ((x + y) % 2) ctx.fillRect(px + 3, py + 6, 3, 2); else ctx.fillRect(px + 9, py + 10, 3, 2);
+              if (arriba) { ctx.fillStyle = borde; ctx.fillRect(px, py, T, 4); ctx.fillStyle = KD.aclara(borde, 0.3); ctx.fillRect(px, py, T, 1); ctx.fillStyle = KD.oscurece(borde, 0.3); ctx.fillRect(px, py + 4, T, 1); }
+            }
+            if (arriba) j.hitMundo('suelo', px, py, T, 6);
+          } else if (c === '=') { ctx.fillStyle = KD.aclara(fondo, 0.15); ctx.fillRect(px, py, T, 4); ctx.fillStyle = borde; ctx.fillRect(px, py, T, 2); j.hitMundo('suelo', px, py, T, 4); }
+          else if (c === '^') { KD.dibujarSprite(ctx, pinchos, px + 8, py + T, { esc: T / Math.max(1, KD.aw(pinchos)) }); j.hitMundo('pinchos', px, py + 4, T, 12); }
+          else if (c === 'B') { KD.dibujarSprite(ctx, caja, px + 8, py + T, { esc: T / Math.max(1, KD.aw(caja)) }); j.hitMundo('obstaculo', px, py, T, T); }
+        }
+        if (j.meta) { const b = KD.Arte.de((j.p.piezas.meta || {}).arte, 'bandera'); KD.dibujarSprite(ctx, b, j.meta.x, j.meta.y, { esc: 1.5 }); j.hitMundo('meta', j.meta.x - 6, j.meta.y - 20, 14, 20); }
+        for (const it of j.items) {
+          const id = it.tipo === 'moneda' ? 'moneda' : it.tipo === 'pocion' ? 'pocion' : it.tipo === 'estrella' ? 'estrella' : 'gema';
+          if (it.tipo === 'estrella' && !it.activa) { ctx.globalAlpha = 0.5; j.dibujarItem(ctx, it, id, id); ctx.globalAlpha = 1; }
+          else j.dibujarItem(ctx, it, id, id);
+        }
+        for (const e of j.enemigos) j.dibujarEnemigo(ctx, e);
+        j.dibujarJugador(ctx, j.jugador.x, j.jugador.y);
+        j.dibujarComunes(ctx);
+      });
+      if (j.p.niveles.length > 1 && (j.estado === 'jugando' || j.op.vistaPrevia)) KD.Texto.dibujar(ctx, (j.p.niveles[j.nivelIdx].nombre || 'Nivel ' + (j.nivelIdx + 1)), j.W / 2, 20, { color: '#FFFFFF', alinear: 'centro' });
+    }
+  };
+})();
+
+</script>
+<script>
+(function(){
+  var p = {"v":1,"id":"mx0l53pnwuxgg","nombre":"Corona de Fuego","genero":"plataformas","estilo":"pixel","creado":1795880937227,"editado":1795880937227,"textos":{"titulo":"CORONA DE FUEGO","subtitulo":"Un juego de Kingdrax Studio","idioma":"es","propios":{}},"personaje":{"preset":"caballero","modo":"partes","forma":"normal","tinte":"","anims":{"quieto":true,"caminar":true,"correr":true,"saltar":true,"atacar":true,"dano":true,"morir":true},"partes":{"cabeza":{"frente":{"src":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAHCAYAAAA1WQxeAAAAU0lEQVR4XmP4cdb9PwMUgNjofBaQHEzwRcVnsFJkRYxe+vpwE7ACkIJPJxf85+GUANPIbJAcE0zXswMdcAOQ2YwgUZAubMbzmScwgk0AMdAVwMQAQcky/Vg5G+YAAAAASUVORK5CYII=","base":"caballero.cabeza.frente"},"espalda":{"src":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAHCAYAAAA1WQxeAAAANklEQVR4XmP4cdb9PwMUgNjofEZkAWyA0UtfH24CNsCEVRQJEFaw7eJFRlymgOTAJmBTBBMDANIrGk2fozK4AAAAAElFTkSuQmCC","base":"caballero.cabeza.espalda"},"lado":{"src":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAHCAYAAAA1WQxeAAAAXUlEQVR4XmNgYGBg+HHW/T+IxsZmRBcEgRcVnxkkOnjBbLACL319uAnogAVZYMWsQjBXyqGC4dmBDoaItH5UE2AKkAETiLPt4kWwVeiAzzyBES7x6eQCFHeAJEEaAJ5VITccURdzAAAAAElFTkSuQmCC","base":"caballero.cabeza.lado"}},"torso":{"frente":{"src":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAYAAAD+Bd/7AAAAQUlEQVR4XmN84Gr1fyrTdAZsIPtfJgMTskRzWxkYIwMWZE5tVReGQSgmYAOMP866/8cqAwWMINpbpx+roq1XChkBVKwQ9CmEwB0AAAAASUVORK5CYII=","base":"caballero.torso.frente"},"espalda":{"src":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAYAAAD+Bd/7AAAAL0lEQVR4XmNkYGBgeOBq9R9EowOF3ccYGXFJwgATNp3IgDgFJ55+wDAIJsZIyJEApBUPotEmwwUAAAAASUVORK5CYII=","base":"caballero.torso.espalda"},"lado":{"src":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAYAAAAGCAYAAADgzO9IAAAAO0lEQVR4XmN84Gr1fyrTdAZk0L1Tn5EJRQQKSt0v/scqAQI4JRhBdkh08GKYyAgS8dbp/48ss/VKISMAgZwOoZPv/fsAAAAASUVORK5CYII=","base":"caballero.torso.lado"}},"brazo":{"frente":{"src":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAAFCAYAAABvsz2cAAAAHElEQVR4XmMsdb/4n4GBgYEJRGBnMH46uQCsBgCB+QXvSzvXawAAAABJRU5ErkJggg==","base":"caballero.brazo"}},"pierna":{"frente":{"src":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAMAAAAFCAYAAACAcVaiAAAAHElEQVR4XmP01un/zwAFTDAGCKBwGK2UJbArAwCfaQOClWmv9AAAAABJRU5ErkJggg==","base":"caballero.pierna"}},"arma":{"frente":{"src":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAMAAAAHCAYAAADNufepAAAAMklEQVR4XmNgYGBg+P/l0H8QDQYfOuzAHCa4CIzzYe8fsBiKDOOPs+4IzSDQFWUCFgAAy3AOPGsgx2UAAAAASUVORK5CYII=","base":"caballero.arma"}}},"sprite":{"frente":{"base":"gato.frente"},"espalda":{"base":"gato.espalda"},"lado":{"base":"gato.lado"}},"stats":{"vida":5,"velocidad":1.1,"salto":1.05,"mana":30}},"ataques":[{"id":"mx0l53povdklb","nombre":"Espada de fuego","tipo":"cuerpo","sub":"corte","forma":"arco","efecto":"quemar","dano":2,"alcance":2,"recarga":0.35,"mana":0,"boton":"atacar","velocidad":1,"color":"#F0883E"},{"id":"mx0l53poiuu64","nombre":"Bola de fuego","tipo":"magico","sub":"fuego","forma":"proyectil","efecto":"quemar","dano":2,"alcance":9,"recarga":0.6,"mana":5,"boton":"magia","velocidad":1,"color":"#F0883E"},{"id":"mx0l53pokv5de","nombre":"Lluvia de meteoros","tipo":"area","sub":"meteoros","forma":"circulo","efecto":"dano","dano":3,"alcance":6,"recarga":9,"mana":12,"boton":"especial","velocidad":1,"color":"#E0453A"},{"id":"mx0l53po97r1x","nombre":"Dash real","tipo":"movimiento","sub":"dash","forma":"linea","efecto":"dano","dano":1,"alcance":6,"recarga":0.9,"mana":0,"boton":"esquivar","velocidad":1,"color":""}],"enemigos":[{"id":"mx0l53poi6qwh","nombre":"Slime de lava","tipo":"caminante","vida":2,"velocidad":1,"dano":1,"ataque":"","botin":"moneda","botinCant":1,"arte":{"base":"slime"},"tinte":"#F0883E","tam":1,"activo":true},{"id":"mx0l53poavvez","nombre":"Murciélago de fuego","tipo":"volador","vida":2,"velocidad":1.1,"dano":1,"ataque":"","botin":"moneda","botinCant":1,"arte":{"base":"murcielago"},"tinte":"#E0453A","tam":1,"activo":true,"dispara":true,"elemento":"fuego"},{"id":"mx0l53po8mvg5","nombre":"Ojo de hielo","tipo":"tirador","vida":3,"velocidad":1,"dano":1,"ataque":"bala","botin":"gema","botinCant":1,"arte":{"base":"ojo"},"tinte":"#61CFEF","tam":1,"activo":true,"elemento":"hielo"},{"id":"mx0l53poufztd","nombre":"Toro de magma","tipo":"embestidor","vida":4,"velocidad":1.1,"dano":1,"ataque":"","botin":"moneda","botinCant":2,"arte":{"base":"slime"},"tinte":"#A82A2A","tam":1.4,"activo":true},{"id":"mx0l53pocomsm","nombre":"Rey Golem","tipo":"jefe","vida":45,"velocidad":0.75,"dano":1,"ataque":"bala","botin":"pocion","botinCant":3,"arte":{"src":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAPCAYAAADtc08vAAAA0klEQVR4XmNgQAI/zrr/h3FxsdEBC7oATOOLis8ohuACjDCJqJACuO34wLI1E+B6QIAJRMA0P3jwAKdemBy6RWADYODobGmGTVtXYBiytPo3w6WrJ7AaDnYONudPMzkH1pB1xghDI7I3GNE1wzQiA2yGgADIILgXYH4EKUbWgMzGFkbwaFRQUCBoK7oaeCyAADanowNsasBeADkN2amgUMcGQGrQvYEzFggBWEygpANYyKJrRk99yAAciOjOwhba2MRAgMXKJAAjDxw7swHDFbgAAOC6Ydpi8p+sAAAAAElFTkSuQmCC"},"tinte":"","tam":2.4,"activo":true,"dispara":true,"elemento":"fuego"}],"piezas":{"pantTitulo":{"nombre":"Pantalla de título","cat":"pantalla","colores":{"fondo":"#14060E","texto":"#F8CD47","sombra":"#A82A2A"},"anim":{"entra":"cortina"}},"pantPausa":{"nombre":"Pausa","cat":"pantalla","colores":{"fondo":"#0C0918","texto":"#FFFFFF"}},"pantFin":{"nombre":"Game Over","cat":"pantalla","colores":{"fondo":"#1A0A14","texto":"#FF518A"}},"pantVictoria":{"nombre":"Victoria","cat":"pantalla","colores":{"fondo":"#0A1A14","texto":"#F8CD47"}},"btnJugar":{"nombre":"Botón Jugar","cat":"boton","texto":"jugar","forma":"pergamino","radio":4,"estirarX":1,"estirarY":1,"colores":{"fondo":"#F0883E","borde":"#3A1408","texto":"#1E0A0A"},"estados":{"presionado":"#ba9a35","bloqueado":"#4A4560","seleccionado":"#FFFFFF"},"anim":{"entra":"rebota","toque":"hunde","reposo":"brilla"},"sonido":{"toque":"confirmar"},"ajustes":{"tam":1,"opacidad":1,"vibrar":true}},"btnPausa":{"nombre":"Botón Pausa","cat":"boton","texto":"","forma":"cuadrado","radio":4,"estirarX":1,"estirarY":1,"colores":{"fondo":"#2B2150","borde":"#0C0918","texto":"#FFFFFF"},"estados":{"presionado":"#20193c","bloqueado":"#4A4560","seleccionado":"#FFFFFF"},"anim":{"entra":"rebota","toque":"hunde","reposo":"quieto"},"sonido":{"toque":"clic"},"ajustes":{"tam":1,"opacidad":1,"vibrar":true}},"btnReanudar":{"nombre":"Botón Reanudar","cat":"boton","texto":"reanudar","forma":"pergamino","radio":4,"estirarX":1,"estirarY":1,"colores":{"fondo":"#47D181","borde":"#3A1408","texto":"#0C0918"},"estados":{"presionado":"#359d61","bloqueado":"#4A4560","seleccionado":"#FFFFFF"},"anim":{"entra":"rebota","toque":"hunde","reposo":"quieto"},"sonido":{"toque":"confirmar"},"ajustes":{"tam":1,"opacidad":1,"vibrar":true}},"btnReiniciar":{"nombre":"Botón Reiniciar","cat":"boton","texto":"reiniciar","forma":"pergamino","radio":4,"estirarX":1,"estirarY":1,"colores":{"fondo":"#61CFEF","borde":"#3A1408","texto":"#0C0918"},"estados":{"presionado":"#499bb3","bloqueado":"#4A4560","seleccionado":"#FFFFFF"},"anim":{"entra":"rebota","toque":"hunde","reposo":"quieto"},"sonido":{"toque":"confirmar"},"ajustes":{"tam":1,"opacidad":1,"vibrar":true}},"btnMenu":{"nombre":"Botón Volver al menú","cat":"boton","texto":"menu","forma":"pergamino","radio":4,"estirarX":1,"estirarY":1,"colores":{"fondo":"#A99BC9","borde":"#3A1408","texto":"#0C0918"},"estados":{"presionado":"#7f7497","bloqueado":"#4A4560","seleccionado":"#FFFFFF"},"anim":{"entra":"rebota","toque":"hunde","reposo":"quieto"},"sonido":{"toque":"confirmar"},"ajustes":{"tam":1,"opacidad":1,"vibrar":true}},"btnReintentar":{"nombre":"Botón Reintentar","cat":"boton","texto":"reintentar","forma":"pergamino","radio":4,"estirarX":1,"estirarY":1,"colores":{"fondo":"#F8CD47","borde":"#3A1408","texto":"#0C0918"},"estados":{"presionado":"#ba9a35","bloqueado":"#4A4560","seleccionado":"#FFFFFF"},"anim":{"entra":"rebota","toque":"hunde","reposo":"quieto"},"sonido":{"toque":"confirmar"},"ajustes":{"tam":1,"opacidad":1,"vibrar":true}},"btnSiguiente":{"nombre":"Botón Siguiente","cat":"boton","texto":"siguiente","forma":"pergamino","radio":4,"estirarX":1,"estirarY":1,"colores":{"fondo":"#47D181","borde":"#3A1408","texto":"#0C0918"},"estados":{"presionado":"#359d61","bloqueado":"#4A4560","seleccionado":"#FFFFFF"},"anim":{"entra":"rebota","toque":"hunde","reposo":"quieto"},"sonido":{"toque":"confirmar"},"ajustes":{"tam":1,"opacidad":1,"vibrar":true}},"hudVida":{"nombre":"Vida","cat":"hud","formaHud":"corazones","arte":{"base":"corazon"},"arteVacio":{"base":"corazonVacio"},"colores":{"lleno":"#FF518A","vacio":"#4A3A6A","borde":"#0C0918"},"lugar":{"x":0.03,"y":0.02},"ajustes":{"tam":1,"opacidad":1}},"hudPuntos":{"nombre":"Puntos","cat":"hud","colores":{"texto":"#FFFFFF"},"lugar":{"x":0.5,"y":0.02},"ajustes":{"tam":1,"opacidad":1}},"hudMonedas":{"nombre":"Monedas","cat":"hud","arte":{"base":"moneda"},"colores":{"texto":"#F8CD47"},"lugar":{"x":0.03,"y":0.07},"ajustes":{"tam":1,"opacidad":1}},"hudMana":{"nombre":"Maná","cat":"hud","formaHud":"barra","colores":{"lleno":"#F0883E","vacio":"#1D1736","borde":"#0C0918"},"lugar":{"x":0.03,"y":0.12},"ajustes":{"tam":1,"opacidad":1}},"hudTiempo":{"nombre":"Reloj","cat":"hud","colores":{"texto":"#FFFFFF"},"lugar":{"x":0.5,"y":0.06},"ajustes":{"tam":1,"opacidad":1}},"hudNivel":{"nombre":"Nivel y XP","cat":"hud","formaHud":"barra","colores":{"lleno":"#2EC4B6","vacio":"#1D1736","borde":"#0C0918","texto":"#FFFFFF"},"lugar":{"x":0,"y":0},"ajustes":{"tam":1,"opacidad":1}},"hudJefe":{"nombre":"Barra del jefe","cat":"hud","formaHud":"barra","colores":{"lleno":"#E0453A","vacio":"#1D1736","borde":"#0C0918","texto":"#FFFFFF"},"lugar":{"x":0.5,"y":0.17},"ajustes":{"tam":1,"opacidad":1}},"ctrlJoystick":{"nombre":"Joystick","cat":"control","forma":"redondo","colores":{"fondo":"#FFFFFF","borde":"#FFFFFF"},"lugar":{"x":0.22,"y":0.84},"ajustes":{"tam":1,"opacidad":0.35}},"ctrlIzq":{"nombre":"Flecha izquierda","cat":"control","forma":"redondo","icono":"\u003c","colores":{"fondo":"#FFFFFF","borde":"#FFFFFF","texto":"#0C0918"},"lugar":{"x":0.12,"y":0.87},"ajustes":{"tam":1,"opacidad":0.4}},"ctrlDer":{"nombre":"Flecha derecha","cat":"control","forma":"redondo","icono":">","colores":{"fondo":"#FFFFFF","borde":"#FFFFFF","texto":"#0C0918"},"lugar":{"x":0.32,"y":0.87},"ajustes":{"tam":1,"opacidad":0.4}},"ctrlSaltar":{"nombre":"Botón Saltar","cat":"control","forma":"redondo","icono":"A","colores":{"fondo":"#47D181","borde":"#FFFFFF","texto":"#0C0918"},"lugar":{"x":0.86,"y":0.85},"ajustes":{"tam":1,"opacidad":0.55}},"ctrlAtacar":{"nombre":"Botón Atacar","cat":"control","forma":"redondo","icono":"B","colores":{"fondo":"#E0453A","borde":"#FFFFFF","texto":"#FFFFFF"},"lugar":{"x":0.68,"y":0.88},"ajustes":{"tam":1,"opacidad":0.55}},"ctrlMagia":{"nombre":"Botón Magia","cat":"control","forma":"redondo","icono":"M","colores":{"fondo":"#8B47D1","borde":"#FFFFFF","texto":"#FFFFFF"},"lugar":{"x":0.86,"y":0.75},"ajustes":{"tam":1,"opacidad":0.55}},"ctrlEspecial":{"nombre":"Botón Especial","cat":"control","forma":"estrella","icono":"*","colores":{"fondo":"#F8CD47","borde":"#FFFFFF","texto":"#0C0918"},"lugar":{"x":0.68,"y":0.77},"ajustes":{"tam":1,"opacidad":0.6}},"ctrlEsquivar":{"nombre":"Botón Esquivar","cat":"control","forma":"redondo","icono":">","colores":{"fondo":"#61CFEF","borde":"#FFFFFF","texto":"#0C0918"},"lugar":{"x":0.52,"y":0.9},"ajustes":{"tam":0.8,"opacidad":0.5}},"moneda":{"nombre":"Moneda","cat":"mundo","arte":{"base":"moneda"},"sonido":{"toque":"moneda"},"ajustes":{"tam":1,"valor":1}},"coleccionable":{"nombre":"Coleccionable","cat":"mundo","arte":{"base":"pescado"},"sonido":{"toque":"moneda"},"ajustes":{"tam":1,"valor":5}},"gema":{"nombre":"Gema","cat":"mundo","arte":{"base":"gema"},"sonido":{"toque":"powerup"},"ajustes":{"tam":1,"valor":1}},"obstaculo":{"nombre":"Obstáculo","cat":"mundo","arte":{"base":"caja"},"ajustes":{"tam":1}},"pinchos":{"nombre":"Pinchos","cat":"mundo","arte":{"base":"pinchos"},"ajustes":{"tam":1}},"meta":{"nombre":"Meta","cat":"mundo","arte":{"base":"bandera"},"ajustes":{"tam":1}},"cofre":{"nombre":"Cofre","cat":"mundo","arte":{"base":"cofre"},"sonido":{"toque":"powerup"},"ajustes":{"tam":1}},"arbol":{"nombre":"Árbol","cat":"mundo","arte":{"base":"arbol"},"ajustes":{"tam":1}},"roca":{"nombre":"Roca","cat":"mundo","arte":{"base":"roca"},"ajustes":{"tam":1}},"pocion":{"nombre":"Poción de vida","cat":"mundo","arte":{"base":"pocion"},"sonido":{"toque":"curar"},"ajustes":{"tam":1}},"estrella":{"nombre":"Estrella","cat":"mundo","arte":{"base":"estrella"},"sonido":{"toque":"powerup"},"ajustes":{"tam":1}},"suelo":{"nombre":"Suelo","cat":"mundo","colores":{"fondo":"#3A2F4A","borde":"#F0883E"},"ajustes":{"tam":1}}},"ajustes":{"velocidad":80,"salto":262,"gravedad":760,"dobleSalto":true,"pisar":true,"inercia":15},"mundo":{"cielo":"#1E0A22","cielo2":"#7A1F24","tema":"colinas","acento":"#5A1420","noche":true,"clima":"nada"},"efectos":{"temblor":true,"congelar":true,"flash":true,"particulas":1.5,"numeros":true,"transicion":"circulo"},"sonido":{"musica":"batalla","semilla":1717,"volMusica":0.55,"volSfx":0.9,"sfx":{"salto":"salto","moneda":"moneda","golpe":"golpe","dano":"dano","muerte":"muerte","victoria":"victoria","disparo":"disparo"},"propios":{}},"niveles":[{"nombre":"1 · Las Afueras","filas":["....................................................................................","....................................................................................","....................................................................................","....................................................................................","....................................................................................","....................................................................................","....................................................................................","....................................................................................",".....................................ooo..........................2.................",".........................oooo.......=====.....................ooooo.................","....................................................^..+............................",".......oooo......................................########.......................F...","..P...........1........########...........1.B.*..########...1...1........###########","###############################..######################################..###########","###############################..######################################..###########","###############################..######################################..###########","###############################..######################################..###########","###############################..######################################..###########"]},{"nombre":"2 · Puente de Lava","filas":["................................................................................................","................................................................................................","................................................................................................","................................................................................................","................................................................................................","................................................................................................","................................................................................................","...........................................................................2....................","...........................................................ooo........ooooo.....................","....................oooo........................2..........===..................................","....................====...........====.........................................................","..........................^^2..1......................===...........1...+.......................","..P......................##########.........*.....BB.............##############......1......F...","###########...#####......##########....##############............##############..###############","###########...#####......##########....##############............##############..###############","###########^^^#####......##########^^^^##############^^^^^^^^^^^^##############..###############","###################......######################################################..###############","###################......######################################################..###############"]},{"nombre":"3 · Cavernas de Magma","filas":["##########################################################################################","##########################################################################################","..........................................................................................","..........................................................................................","..........................................................................................","..................................................2.......................................","..........................................................................................","................................................ooooo.....................................","...................ooo..................3.................................................","......................B...............=====................#####............ooooo.........","...................######......................*.....1.....#####..........................","...................######......1..^..........############..#####...3.+....................",".............############..##########........############..############.......1..B....F...","..P......3...############..##########........############..############..#################","#########################..##########^^^^^^^^############..############..#################","#########################..##############################..############..#################","#########################..##############################..############..#################","#########################..##############################..############..#################"]},{"nombre":"4 · Muralla del Castillo","filas":["....................................................................................................","....................................................................................................","....................................................................................................","....................................................................................................","....................................................................................................","....................................................................................................","..........................................2.........................................................","....................................................................................................",".......................ooooo............................................................2...........",".......................=====........................+..................oooooo.......................","...............#####...................*....3.....=====.............................................","...............#####.................##########...................B.................................","..P........4...#####......4....^^....##########................######.....4...3.................F...","###################################..##########.....4...1......####################..###############","###################################..########################..####################..###############","###################################..########################..####################..###############","###################################..########################..####################..###############","###################################..########################..####################..###############"]},{"nombre":"5 · Trono del Golem","filas":["######################################################################","......................................................................","......................................................................","......................................................................","......................................................................","......................................................................","......................................................................","......................................................................",".............................+.......................+................","............................====....................====...........F..",".................................................................#####","......oooo.........####..........................................#####","..P.........+...*..####...................5......................#####","######################################################################","######################################################################","######################################################################","######################################################################","######################################################################"]}],"marca":true};
+  var c = document.getElementById('juego');
+  KD.Arte.precargar(KD.srcsProyecto(p)).then(function(){
+    var j = new KD.Juego(c, p, { exportado: true });
+    j.iniciar();
+    document.addEventListener('visibilitychange', function(){ if (document.hidden) { if (j.estado === 'jugando') j.pausar(); KD.Audio.pausar(); } else KD.Audio.reanudar(); });
+    window.__kdBack = function(){ if (j.estado === 'jugando') { j.pausar(); return true; } if (j.estado === 'pausa') { j.reanudar(); return true; } return false; };
+  });
+})();
+</script>
+</body>
+</html>

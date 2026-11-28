@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kingdrax Studio · Juegos pixel art</title>
+<meta name="description" content="Kingdrax Studio: estudio de juegos pixel art. Multi-Kingdrax (16 juegos en una app), Corona de Fuego y Kingdrax Engine para crear tus propios juegos.">
+<meta property="og:title" content="Kingdrax Studio">
+<meta property="og:description" content="Juegos pixel art para tu teléfono, y la herramienta para hacer los tuyos.">
+<meta property="og:image" content="img/og.jpg">
+<meta name="theme-color" content="#0C0918">
+<link rel="icon" href="img/favicon.png">
+<link rel="stylesheet" href="fonts.css">
+<style>
+:root{
+  --fondo:#0C0918; --fondo2:#151027; --tarjeta:#1B1433; --borde:#2E2452;
+  --oro:#F8CD47; --oro2:#C99A1E; --morado:#8B47D1; --morado2:#5E2B99;
+  --texto:#EDE8FA; --suave:#A79FC4; --fuego:#F07A3A;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--fondo);color:var(--texto);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  background-image:radial-gradient(circle at 20% 10%,rgba(139,71,209,.18),transparent 40%),radial-gradient(circle at 85% 40%,rgba(248,205,71,.07),transparent 35%);}
+img{display:block;max-width:100%}
+a{color:var(--oro)}
+.pix{font-family:'Press Start 2P',monospace;letter-spacing:.02em;line-height:1.5}
+.sk{font-family:'Silkscreen',monospace}
+.envoltura{max-width:1040px;margin:0 auto;padding:0 20px}
+
+/* Estrellas */
+.estrellas{position:fixed;inset:0;pointer-events:none;z-index:-1;
+  background-image:
+   radial-gradient(1px 1px at 12% 18%,#fff8 50%,transparent 51%),
+   radial-gradient(1px 1px at 70% 8%,#fff6 50%,transparent 51%),
+   radial-gradient(2px 2px at 40% 30%,#F8CD4766 50%,transparent 51%),
+   radial-gradient(1px 1px at 88% 62%,#fff5 50%,transparent 51%),
+   radial-gradient(1px 1px at 25% 75%,#fff5 50%,transparent 51%),
+   radial-gradient(2px 2px at 60% 88%,#8B47D188 50%,transparent 51%),
+   radial-gradient(1px 1px at 5% 50%,#fff4 50%,transparent 51%),
+   radial-gradient(1px 1px at 95% 25%,#fff6 50%,transparent 51%);}
+
+/* Barra */
+header{position:sticky;top:0;z-index:10;background:rgba(12,9,24,.86);backdrop-filter:blur(8px);border-bottom:2px solid var(--borde)}
+.barra{display:flex;align-items:center;justify-content:space-between;height:60px}
+.logo{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--oro);font-size:11px}
+.corona{width:26px;height:20px;image-rendering:pixelated}
+nav{display:flex;gap:18px}
+nav a{color:var(--suave);text-decoration:none;font-size:12px}
+nav a:hover{color:var(--oro)}
+@media (max-width:560px){ nav{display:none} }
+
+/* Héroe */
+.heroe{padding-top:72px;padding-bottom:56px;text-align:center}
+.heroe .etiqueta{display:inline-block;font-size:12px;color:var(--morado);background:rgba(139,71,209,.14);border:1px solid var(--morado2);padding:6px 12px;border-radius:999px;margin-bottom:22px}
+.heroe h1{font-size:clamp(26px,7vw,52px);color:var(--oro);text-shadow:4px 4px 0 var(--morado2);margin-bottom:22px}
+.heroe p{font-size:clamp(16px,2.6vw,19px);color:var(--suave);max-width:620px;margin:0 auto 32px}
+.botones{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.boton{display:inline-flex;align-items:center;gap:8px;font-family:'Press Start 2P',monospace;font-size:12px;text-decoration:none;
+  padding:15px 20px;border-radius:6px;background:var(--oro);color:#1A1205;box-shadow:0 5px 0 var(--oro2);transition:transform .08s,box-shadow .08s}
+.boton:active{transform:translateY(4px);box-shadow:0 1px 0 var(--oro2)}
+.boton.sec{background:transparent;color:var(--texto);border:2px solid var(--borde);box-shadow:none}
+.boton.sec:hover{border-color:var(--morado)}
+.boton.fuego{background:var(--fuego);color:#200a02;box-shadow:0 5px 0 #A9471A}
+
+/* Secciones */
+section{padding:56px 0}
+.titulo-sec{font-size:clamp(15px,3.6vw,20px);color:var(--oro);margin-bottom:8px}
+.sub{color:var(--suave);margin-bottom:28px}
+.tarjeta{background:linear-gradient(180deg,var(--tarjeta),var(--fondo2));border:2px solid var(--borde);border-radius:14px;padding:26px;overflow:hidden}
+.cabeza{display:flex;gap:16px;align-items:center;margin-bottom:18px}
+.cabeza img{width:72px;height:72px;border-radius:16px;image-rendering:pixelated;flex-shrink:0}
+.cabeza h3{font-size:clamp(14px,3.4vw,18px);color:var(--texto);margin-bottom:6px}
+.chip{display:inline-block;font-size:10px;padding:4px 9px;border-radius:999px;margin:2px 4px 2px 0}
+.chip.oro{background:rgba(248,205,71,.14);color:var(--oro);border:1px solid rgba(248,205,71,.35)}
+.chip.mor{background:rgba(139,71,209,.16);color:#C9A6F2;border:1px solid var(--morado2)}
+.chip.ver{background:rgba(72,199,116,.14);color:#7EE0A0;border:1px solid rgba(72,199,116,.4)}
+.texto{color:var(--suave);margin-bottom:18px}
+.texto b{color:var(--texto)}
+
+.tira{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding:6px 2px 16px;margin:0 -4px 8px}
+.tira::-webkit-scrollbar{height:6px}.tira::-webkit-scrollbar-thumb{background:var(--borde);border-radius:3px}
+.tel{flex:0 0 auto;width:min(44vw,200px);scroll-snap-align:start;border-radius:16px;border:3px solid #2A2045;background:#000;overflow:hidden;box-shadow:0 10px 24px rgba(0,0,0,.45)}
+.tel img{width:100%;aspect-ratio:9/16;object-fit:cover;object-position:top}
+.tel.ancho img{aspect-ratio:390/640}
+
+.lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin:6px 0 22px}
+.lista div{background:rgba(255,255,255,.03);border:1px solid var(--borde);border-radius:8px;padding:8px 10px;font-size:13px;color:var(--suave)}
+.lista b{display:block;color:var(--texto);font-size:14px}
+
+.rasgos{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:6px 0 22px}
+.rasgo{background:rgba(255,255,255,.03);border:1px solid var(--borde);border-radius:10px;padding:14px}
+.rasgo .ic{font-size:20px;margin-bottom:6px}
+.rasgo b{display:block;margin-bottom:2px}
+.rasgo span{color:var(--suave);font-size:14px}
+
+.dos{display:grid;gap:22px}
+@media (min-width:860px){ .dos{grid-template-columns:1.1fr 1fr;align-items:center} }
+
+.fuego-card{border-color:#5A2A2A;background:linear-gradient(180deg,#2A1222,#170C1A)}
+.fuego-card h3{color:var(--fuego)}
+
+.contacto{text-align:center}
+.contacto .tarjeta{max-width:640px;margin:0 auto}
+.correo{font-size:clamp(14px,3.6vw,18px);word-break:break-all;display:inline-block;margin:10px 0 18px}
+
+footer{border-top:2px solid var(--borde);padding:28px 0 40px;color:var(--suave);font-size:14px}
+footer .envoltura{display:flex;flex-wrap:wrap;gap:12px 24px;justify-content:space-between;align-items:center}
+footer a{color:var(--suave)}
+</style>
+</head>
+<body>
+<div class="estrellas"></div>
+
+<header>
+  <div class="envoltura barra">
+    <a class="logo pix" href="#">
+      <svg class="corona" viewBox="0 0 13 10" shape-rendering="crispEdges" aria-hidden="true">
+        <path fill="#F8CD47" d="M0 2h2v1h1v1h1V1h2v1h1v2h1V3h1V2h2v1h1v7H0z"/>
+        <path fill="#C99A1E" d="M0 8h13v2H0z"/>
+        <path fill="#8B47D1" d="M3 6h1v1H3zM6 5h1v1H6zM9 6h1v1H9z"/>
+      </svg>
+      KINGDRAX STUDIO
+    </a>
+    <nav class="sk">
+      <a href="#juegos">Juegos</a>
+      <a href="#engine">Engine</a>
+      <a href="#contacto">Contacto</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="envoltura heroe">
+    <span class="etiqueta sk">Estudio indie de juegos</span>
+    <h1 class="pix">KINGDRAX<br>STUDIO</h1>
+    <p>Hacemos juegos pixel art para jugar en tu teléfono, y la herramienta para que tú hagas los tuyos.</p>
+    <div class="botones">
+      <a class="boton fuego" href="juegos/corona-de-fuego.html">▶ Jugar Corona de Fuego</a>
+      <a class="boton sec" href="#juegos">Ver juegos</a>
+    </div>
+  </div>
+
+  <section id="juegos">
+    <div class="envoltura">
+      <h2 class="titulo-sec pix">Nuestros juegos</h2>
+      <p class="sub">Todos hechos en casa, pixel por pixel.</p>
+
+      <div class="tarjeta">
+        <div class="cabeza">
+          <img src="img/icono-multi-kingdrax.png" alt="Icono de Multi-Kingdrax">
+          <div>
+            <h3 class="pix">Multi-Kingdrax</h3>
+            <span class="chip oro sk">16 juegos en 1</span><span class="chip ver sk">Gratis</span><span class="chip mor sk">Pronto en Google Play</span>
+          </div>
+        </div>
+        <p class="texto">Dieciséis juegos pixelados en una sola app: arcade, puzles, karts, RPG y más. Eliges uno en el menú y juegas al instante, <b>sin internet</b>, y tu progreso se guarda en tu teléfono.</p>
+        <div class="tira">
+          <div class="tel"><img src="img/mk-1.webp" alt="Menú de Multi-Kingdrax" loading="lazy"></div>
+          <div class="tel"><img src="img/mk-5.webp" alt="Encaja, puzle de bloques" loading="lazy"></div>
+          <div class="tel"><img src="img/mk-6.webp" alt="Derrape, carreras de karts" loading="lazy"></div>
+          <div class="tel"><img src="img/mk-7.webp" alt="Golfito, minigolf" loading="lazy"></div>
+        </div>
+        <div class="lista">
+          <div><b>Bigotes</b>Gato por los tejados</div>
+          <div><b>Órbita</b>Shooter espacial</div>
+          <div><b>Pip</b>Plataformas</div>
+          <div><b>Esporas</b>Sobrevive la noche</div>
+          <div><b>Mil Rostros</b>Roguelite de máscaras</div>
+          <div><b>Umbral</b>Metroidvania</div>
+          <div><b>Encaja</b>Puzle de bloques</div>
+          <div><b>Blub</b>Fusiona y crece</div>
+          <div><b>Ascua</b>RPG por turnos</div>
+          <div><b>Cripta</b>Roguelike</div>
+          <div><b>Veta Negra</b>Cava la mina</div>
+          <div><b>Derrape</b>Karts</div>
+          <div><b>Golfito</b>Minigolf</div>
+          <div><b>Anzuelo</b>Pesca</div>
+          <div><b>Compás</b>Ritmo</div>
+          <div><b>Fortín</b>Defensa de torres</div>
+        </div>
+      </div>
+
+      <div class="tarjeta fuego-card" style="margin-top:22px">
+        <div class="dos">
+          <div>
+            <h3 class="pix" style="font-size:clamp(15px,3.8vw,20px);margin-bottom:10px">Corona de Fuego</h3>
+            <span class="chip oro sk">Plataformas</span><span class="chip ver sk">Juégalo aquí mismo</span>
+            <p class="texto" style="margin-top:14px">Un rey sin corona, cinco niveles y el <b>Rey Golem</b> esperando en su trono. Corre, salta y pelea por las afueras, el puente de lava y más. Hecho al cien por ciento con Kingdrax Engine.</p>
+            <p class="texto" style="font-size:14px">Funciona en el navegador del celular o la compu. En compu: flechas para moverte y Z / X para saltar y atacar.</p>
+            <a class="boton fuego" href="juegos/corona-de-fuego.html">▶ Jugar ahora</a>
+          </div>
+          <div class="tira" style="margin-bottom:0">
+            <div class="tel ancho"><img src="img/corona-0.webp" alt="Pantalla de título de Corona de Fuego" loading="lazy"></div>
+            <div class="tel ancho"><img src="img/corona-2.webp" alt="Pelea contra el Rey Golem" loading="lazy"></div>
+            <div class="tel ancho"><img src="img/corona-3.webp" alt="Nivel Puente de Lava" loading="lazy"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="engine">
+    <div class="envoltura">
+      <h2 class="titulo-sec pix">Kingdrax Engine</h2>
+      <p class="sub">Crea tu propio juego desde el teléfono, sin programar.</p>
+      <div class="tarjeta">
+        <div class="cabeza">
+          <img src="img/icono-kingdrax-engine.png" alt="Icono de Kingdrax Engine">
+          <div>
+            <h3 class="pix">Kingdrax Engine</h3>
+            <span class="chip mor sk">En pruebas</span><span class="chip oro sk">Android</span>
+          </div>
+        </div>
+        <p class="texto">Escoges el tipo de juego, cambias lo que quieras tocándolo en la pantalla y lo pruebas al momento. Cuando te guste, lo exportas y lo compartes.</p>
+        <div class="tira">
+          <div class="tel"><img src="img/eng-generos.webp" alt="Escoger el género del juego" loading="lazy"></div>
+          <div class="tel"><img src="img/eng-editor.webp" alt="Editor de Kingdrax Engine" loading="lazy"></div>
+          <div class="tel"><img src="img/eng-aventura.webp" alt="Juego de aventura isométrico" loading="lazy"></div>
+          <div class="tel"><img src="img/eng-inicio.webp" alt="Pantalla de inicio del motor" loading="lazy"></div>
+        </div>
+        <div class="rasgos">
+          <div class="rasgo"><div class="ic">🎮</div><b>7 géneros listos</b><span>Corredor, plataformas, shooter, oleadas, aventura isométrica, bloques y fusionar. Vienen más.</span></div>
+          <div class="rasgo"><div class="ic">🎨</div><b>Tu propio arte</b><span>Dibuja pixel por pixel, usa una foto o escoge un personaje ya hecho.</span></div>
+          <div class="rasgo"><div class="ic">✨</div><b>Kingdrax AI</b><span>Pídele cambios en español: «hazlo más difícil», «ponle música épica».</span></div>
+          <div class="rasgo"><div class="ic">📤</div><b>Exporta y comparte</b><span>Tu juego sale como un archivo que se abre en cualquier navegador.</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="contacto" class="contacto">
+    <div class="envoltura">
+      <div class="tarjeta">
+        <h2 class="titulo-sec pix">Contacto</h2>
+        <p class="texto" style="margin-bottom:0">¿Dudas, ideas o encontraste un error? Escríbenos.</p>
+        <a class="correo sk" href="mailto:reyesjosehernandezmoreno@gmail.com">reyesjosehernandezmoreno@gmail.com</a>
+        <div class="botones"><a class="boton" href="mailto:reyesjosehernandezmoreno@gmail.com">✉ Mandar correo</a></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="envoltura">
+    <span>© 2026 Kingdrax Studio</span>
+    <a href="../privacidad.html">Política de privacidad</a>
+  </div>
+</footer>
+</body>
+</html>
